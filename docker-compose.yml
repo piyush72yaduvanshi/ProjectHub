@@ -41,8 +41,18 @@ services:
       - '${REDIS_PORT:-6379}:6379'
     volumes:
       - redis_data:/data
+      
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: projecthub_mailpit
+    restart: unless-stopped
+    ports:
+      - '${MAILPIT_PORT:-8025}:8025'
+    volumes:
+      - mailpit_data:/data
 
 volumes:
   postgres_data:
   minio_data:
   redis_data:
+  mailpit_data:
