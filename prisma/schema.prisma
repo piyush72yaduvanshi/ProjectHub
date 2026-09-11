@@ -1,0 +1,298 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────
+// 1. ROLES & USERS (12 Distinct Roles + Org Chart Tree)
+// ─────────────────────────────────────────────────────────────
+enum Role {
+  OWNER
+  MANAGER
+  TL
+  BDE
+  ACCOUNTS
+  DEV_HEAD
+  FE_DEV
+  BE_DEV
+  DESIGNER
+  DESIGN_HEAD
+  QA
+  JUNIOR_DEV
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         Role      @default(JUNIOR_DEV)
+  isActive     Boolean   @default(true)
+  workload     Int       @default(0) // Active tasks count for Org Chart
+
+  // Org Chart Hierarchy (Self-relation: Kaun kisko report karta hai)
+  reportsToId  String?
+  reportsTo    User?     @relation("OrgChart", fields: [reportsToId], references: [id])
+  subordinates User[]    @relation("OrgChart")
+
+  // Relationships
+  assignedProjects Project[] @relation("DevHeadProjects")
+  tlProjects       Project[] @relation("TLProjects")
+  bdeProjects      Project[] @relation("BDEProjects")
+  ownedSections    DocumentSection[]
+  editRequests     EditRequest[]     @relation("UserEditRequests")
+  reviewedEdits    EditRequest[]     @relation("ReviewerEditRequests")
+  conflictFlags    ConflictFlag[]    @relation("UserConflictFlags")
+  auditLogs        AuditLog[]
+
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@map("users")
+}
+
+// ─────────────────────────────────────────────────────────────
+// 2. PROJECT LIFECYCLE (10 Stages Sequence)
+// ─────────────────────────────────────────────────────────────
+enum ProjectStage {
+  INTAKE               // 1. BDE creates lead
+  QUOTATION            // 2. Accounts attaches quotation
+  TECHNICAL_STUDY      // 3. Dev Head sets tech stack & team
+  COLLABORATIVE_DOCS   // 4. FE, BE, QA write documentation
+  DESIGN_MODULE        // 5. UI screens designed & merged
+  VERIFICATION         // 6. TL / Dev Head verification
+  PUBLISH_LOCKED       // 7. Freeze & Locked
+  EXECUTION            // 8. Coding, queries & staging
+  QA_TESTING           // 9. Bug reports & QA pass
+  DELIVERED            // 10. Completed
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+model Project {
+  id          String        @id @default(uuid())
+  title       String
+  clientName  String
+  clientEmail String
+  description String?
+  budget      Float?
+  stage       ProjectStage  @default(INTAKE)
+  status      ProjectStatus @default(ACTIVE)
+
+  // Team Assignment
+  bdeId       String?
+  bde         User?         @relation("BDEProjects", fields: [bdeId], references: [id])
+  devHeadId   String?
+  devHead     User?         @relation("DevHeadProjects", fields: [devHeadId], references: [id])
+  tlId        String?
+  tl          User?         @relation("TLProjects", fields: [tlId], references: [id])
+
+  // Sub-modules
+  quotation   Quotation?
+  document    ProjectDocument?
+  poc         CustomerPOC?
+  conflicts   ConflictFlag[]
+  auditLogs   AuditLog[]
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@map("projects")
+}
+
+// ─────────────────────────────────────────────────────────────
+// 3. QUOTATION (Accounts Team)
+// ─────────────────────────────────────────────────────────────
+enum QuotationStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+model Quotation {
+  id             String          @id @default(uuid())
+  projectId      String          @unique
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  amount         Float
+  currency       String          @default("INR")
+  terms          String?
+  fileUrl        String?         // MinIO storage URL for quotation PDF
+  status         QuotationStatus @default(DRAFT)
+  accountsUserId String?
+  notes          String?
+
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@map("quotations")
+}
+
+// ─────────────────────────────────────────────────────────────
+// 4. COLLABORATIVE DOCUMENT & SECTIONS (Publish & Lock Flow)
+// ─────────────────────────────────────────────────────────────
+model ProjectDocument {
+  id          String            @id @default(uuid())
+  projectId   String            @unique
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  version     Int               @default(1)
+  isLocked    Boolean           @default(false) // Freeze flag
+  publishedAt DateTime?
+  lockedById  String?
+
+  sections    DocumentSection[]
+
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@map("project_documents")
+}
+
+enum SectionType {
+  ARCHITECTURE
+  FRONTEND_SPEC
+  BACKEND_API
+  DATABASE_SCHEMA
+  DESIGN_SYSTEM
+  QA_TEST_PLAN
+}
+
+enum SectionStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+}
+
+model DocumentSection {
+  id           String          @id @default(uuid())
+  documentId   String
+  document     ProjectDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  type         SectionType
+  title        String
+  content      String          @db.Text // Markdown documentation
+  version      Int             @default(1)
+  status       SectionStatus   @default(DRAFT)
+
+  ownerId      String
+  owner        User            @relation(fields: [ownerId], references: [id])
+
+  editRequests EditRequest[]
+  conflicts    ConflictFlag[]
+
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@map("document_sections")
+}
+
+// ─────────────────────────────────────────────────────────────
+// 5. POST-PUBLISH CHANGE CONTROL (Edit Request)
+// ─────────────────────────────────────────────────────────────
+enum EditRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model EditRequest {
+  id              String            @id @default(uuid())
+  sectionId       String
+  section         DocumentSection   @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  requestedById   String
+  requestedBy     User              @relation("UserEditRequests", fields: [requestedById], references: [id])
+  reason          String
+  proposedContent String            @db.Text
+  status          EditRequestStatus @default(PENDING)
+
+  reviewedById    String?
+  reviewedBy      User?             @relation("ReviewerEditRequests", fields: [reviewedById], references: [id])
+  reviewedAt      DateTime?
+
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@map("edit_requests")
+}
+
+// ─────────────────────────────────────────────────────────────
+// 6. JUNIOR DEV WORKSPACE (Conflict Flags)
+// ─────────────────────────────────────────────────────────────
+enum FlagStatus {
+  OPEN
+  RESOLVED
+}
+
+model ConflictFlag {
+  id              String           @id @default(uuid())
+  projectId       String
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sectionId       String?
+  section         DocumentSection? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  raisedById      String
+  raisedBy        User             @relation("UserConflictFlags", fields: [raisedById], references: [id])
+  title           String
+  description     String           @db.Text
+  status          FlagStatus       @default(OPEN)
+  resolvedById    String?
+  resolutionNotes String?          @db.Text
+
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@map("conflict_flags")
+}
+
+// ─────────────────────────────────────────────────────────────
+// 7. CUSTOMER POC PORTAL (Zero-Leakage Private Links)
+// ─────────────────────────────────────────────────────────────
+enum POCStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+model CustomerPOC {
+  id              String     @id @default(uuid())
+  projectId       String     @unique
+  project         Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  token           String     @unique // Encrypted random secret token
+  expiresAt       DateTime
+  status          POCStatus  @default(ACTIVE)
+  managerApproved Boolean    @default(false) // Manager gatekeeper
+  approvedById    String?
+  approvedAt      DateTime?
+  viewCount       Int        @default(0)
+
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@map("customer_pocs")
+}
+
+// ─────────────────────────────────────────────────────────────
+// 8. AUDIT LOGS (Traceability)
+// ─────────────────────────────────────────────────────────────
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  action    String
+  details   Json?
+  ipAddress String?
+
+  createdAt DateTime @default(now())
+
+  @@map("audit_logs")
+}

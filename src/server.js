@@ -1,0 +1,84 @@
+import Fastify from 'fastify';
+import { env } from './config/env.js';
+import { connectDatabase, prisma } from './config/prisma.js';
+import { ensureBuckets } from './config/minio.js';
+import { connectRedis, redis } from './config/redis.js';
+import { errorHandler } from './middleware/errorHandler.js';
+
+// Plugins
+import helmetPlugin from './plugins/helmet.js';
+import corsPlugin from './plugins/cors.js';
+import sensiblePlugin from './plugins/sensible.js';
+import swaggerPlugin from './plugins/swagger.js';
+import authPlugin from './plugins/auth.js';
+
+// Routes
+import healthRoutes from './routes/health.js';
+
+// ─── Fastify Instance with Pino Logger ──────────────────────────────────────
+const fastify = Fastify({
+  logger: {
+    level: env.NODE_ENV === 'production' ? 'info' : 'debug',
+    transport: env.NODE_ENV === 'development'
+      ? { target: 'pino-pretty', options: { colorize: true, translateTime: 'HH:MM:ss' } }
+      : undefined,
+  },
+});
+
+// ─── Global Error & 404 Handler ─────────────────────────────────────────────
+fastify.setErrorHandler(errorHandler);
+fastify.setNotFoundHandler((request, reply) => {
+  reply.code(404).send({
+    success: false,
+    code: 'NOT_FOUND',
+    message: `Route ${request.method} ${request.url} not found`,
+  });
+});
+
+// ─── Register Plugins (Order matters!) ──────────────────────────────────────
+await fastify.register(helmetPlugin);
+await fastify.register(corsPlugin);
+await fastify.register(sensiblePlugin);
+await fastify.register(swaggerPlugin);
+await fastify.register(authPlugin);
+
+// ─── Register Base Routes ───────────────────────────────────────────────────
+await fastify.register(healthRoutes, { prefix: '/api/v1' });
+
+// ─── Startup Hook: Connect Infrastructure ───────────────────────────────────
+fastify.addHook('onReady', async () => {
+  try {
+    await connectDatabase();
+    fastify.log.info('✅ PostgreSQL connected successfully');
+
+    await ensureBuckets();
+    fastify.log.info('✅ MinIO Storage buckets verified & ready');
+
+    await connectRedis();
+    fastify.log.info('✅ Redis connected');
+  } catch (err) {
+    fastify.log.error(err, '❌ Infrastructure connection error on boot');
+  }
+});
+
+// ─── Graceful Shutdown ──────────────────────────────────────────────────────
+const gracefulShutdown = async (signal) => {
+  fastify.log.info(`Received ${signal}. Shutting down gracefully...`);
+  await fastify.close();
+  await prisma.$disconnect();
+  redis.disconnect();
+  process.exit(0);
+};
+
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+
+// ─── Start Server ───────────────────────────────────────────────────────────
+try {
+  await fastify.listen({ port: env.PORT, host: env.HOST });
+  fastify.log.info(`🚀 ProjectHub API is running at: http://${env.HOST}:${env.PORT}`);
+  fastify.log.info(`📚 Swagger Documentation at: http://localhost:${env.PORT}/docs`);
+} catch (err) {
+  fastify.log.error(err);
+  process.exit(1);
+}
