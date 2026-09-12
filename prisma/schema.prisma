@@ -7,292 +7,485 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// ─────────────────────────────────────────────────────────────
-// 1. ROLES & USERS (12 Distinct Roles + Org Chart Tree)
-// ─────────────────────────────────────────────────────────────
-enum Role {
-  OWNER
-  MANAGER
-  TL
-  BDE
-  ACCOUNTS
-  DEV_HEAD
-  FE_DEV
-  BE_DEV
-  DESIGNER
-  DESIGN_HEAD
-  QA
-  JUNIOR_DEV
+enum PlatformUserScope {
+  PLATFORM
+  COMPANY
 }
 
-model User {
-  id           String    @id @default(uuid())
-  email        String    @unique
-  name         String
-  passwordHash String
-  role         Role      @default(JUNIOR_DEV)
-  isActive     Boolean   @default(true)
-  workload     Int       @default(0) // Active tasks count for Org Chart
-
-  // Org Chart Hierarchy (Self-relation: Kaun kisko report karta hai)
-  reportsToId  String?
-  reportsTo    User?     @relation("OrgChart", fields: [reportsToId], references: [id])
-  subordinates User[]    @relation("OrgChart")
-
-  // Relationships
-  assignedProjects Project[] @relation("DevHeadProjects")
-  tlProjects       Project[] @relation("TLProjects")
-  bdeProjects      Project[] @relation("BDEProjects")
-  ownedSections    DocumentSection[]
-  editRequests     EditRequest[]     @relation("UserEditRequests")
-  reviewedEdits    EditRequest[]     @relation("ReviewerEditRequests")
-  conflictFlags    ConflictFlag[]    @relation("UserConflictFlags")
-  auditLogs        AuditLog[]
-
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-
-  @@map("users")
-}
-
-// ─────────────────────────────────────────────────────────────
-// 2. PROJECT LIFECYCLE (10 Stages Sequence)
-// ─────────────────────────────────────────────────────────────
-enum ProjectStage {
-  INTAKE               // 1. BDE creates lead
-  QUOTATION            // 2. Accounts attaches quotation
-  TECHNICAL_STUDY      // 3. Dev Head sets tech stack & team
-  COLLABORATIVE_DOCS   // 4. FE, BE, QA write documentation
-  DESIGN_MODULE        // 5. UI screens designed & merged
-  VERIFICATION         // 6. TL / Dev Head verification
-  PUBLISH_LOCKED       // 7. Freeze & Locked
-  EXECUTION            // 8. Coding, queries & staging
-  QA_TESTING           // 9. Bug reports & QA pass
-  DELIVERED            // 10. Completed
-}
-
-enum ProjectStatus {
+enum UserStatus {
   ACTIVE
-  ON_HOLD
-  COMPLETED
+  INACTIVE
+  SUSPENDED
+  INVITED
+  DELETED
+}
+
+enum CompanyStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  TRIAL
+  ARCHIVED
   CANCELLED
 }
 
-model Project {
-  id          String        @id @default(uuid())
-  title       String
-  clientName  String
-  clientEmail String
-  description String?
-  budget      Float?
-  stage       ProjectStage  @default(INTAKE)
-  status      ProjectStatus @default(ACTIVE)
-
-  // Team Assignment
-  bdeId       String?
-  bde         User?         @relation("BDEProjects", fields: [bdeId], references: [id])
-  devHeadId   String?
-  devHead     User?         @relation("DevHeadProjects", fields: [devHeadId], references: [id])
-  tlId        String?
-  tl          User?         @relation("TLProjects", fields: [tlId], references: [id])
-
-  // Sub-modules
-  quotation   Quotation?
-  document    ProjectDocument?
-  poc         CustomerPOC?
-  conflicts   ConflictFlag[]
-  auditLogs   AuditLog[]
-
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-
-  @@map("projects")
-}
-
-// ─────────────────────────────────────────────────────────────
-// 3. QUOTATION (Accounts Team)
-// ─────────────────────────────────────────────────────────────
-enum QuotationStatus {
-  DRAFT
-  SUBMITTED
-  APPROVED
-  REJECTED
-}
-
-model Quotation {
-  id             String          @id @default(uuid())
-  projectId      String          @unique
-  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  amount         Float
-  currency       String          @default("INR")
-  terms          String?
-  fileUrl        String?         // MinIO storage URL for quotation PDF
-  status         QuotationStatus @default(DRAFT)
-  accountsUserId String?
-  notes          String?
-
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-
-  @@map("quotations")
-}
-
-// ─────────────────────────────────────────────────────────────
-// 4. COLLABORATIVE DOCUMENT & SECTIONS (Publish & Lock Flow)
-// ─────────────────────────────────────────────────────────────
-model ProjectDocument {
-  id          String            @id @default(uuid())
-  projectId   String            @unique
-  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  title       String
-  version     Int               @default(1)
-  isLocked    Boolean           @default(false) // Freeze flag
-  publishedAt DateTime?
-  lockedById  String?
-
-  sections    DocumentSection[]
-
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
-
-  @@map("project_documents")
-}
-
-enum SectionType {
-  ARCHITECTURE
-  FRONTEND_SPEC
-  BACKEND_API
-  DATABASE_SCHEMA
-  DESIGN_SYSTEM
-  QA_TEST_PLAN
-}
-
-enum SectionStatus {
-  DRAFT
-  IN_REVIEW
-  APPROVED
-}
-
-model DocumentSection {
-  id           String          @id @default(uuid())
-  documentId   String
-  document     ProjectDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  type         SectionType
-  title        String
-  content      String          @db.Text // Markdown documentation
-  version      Int             @default(1)
-  status       SectionStatus   @default(DRAFT)
-
-  ownerId      String
-  owner        User            @relation(fields: [ownerId], references: [id])
-
-  editRequests EditRequest[]
-  conflicts    ConflictFlag[]
-
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-
-  @@map("document_sections")
-}
-
-// ─────────────────────────────────────────────────────────────
-// 5. POST-PUBLISH CHANGE CONTROL (Edit Request)
-// ─────────────────────────────────────────────────────────────
-enum EditRequestStatus {
+enum InvitationStatus {
   PENDING
-  APPROVED
-  REJECTED
-}
-
-model EditRequest {
-  id              String            @id @default(uuid())
-  sectionId       String
-  section         DocumentSection   @relation(fields: [sectionId], references: [id], onDelete: Cascade)
-  requestedById   String
-  requestedBy     User              @relation("UserEditRequests", fields: [requestedById], references: [id])
-  reason          String
-  proposedContent String            @db.Text
-  status          EditRequestStatus @default(PENDING)
-
-  reviewedById    String?
-  reviewedBy      User?             @relation("ReviewerEditRequests", fields: [reviewedById], references: [id])
-  reviewedAt      DateTime?
-
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @updatedAt
-
-  @@map("edit_requests")
-}
-
-// ─────────────────────────────────────────────────────────────
-// 6. JUNIOR DEV WORKSPACE (Conflict Flags)
-// ─────────────────────────────────────────────────────────────
-enum FlagStatus {
-  OPEN
-  RESOLVED
-}
-
-model ConflictFlag {
-  id              String           @id @default(uuid())
-  projectId       String
-  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  sectionId       String?
-  section         DocumentSection? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
-  raisedById      String
-  raisedBy        User             @relation("UserConflictFlags", fields: [raisedById], references: [id])
-  title           String
-  description     String           @db.Text
-  status          FlagStatus       @default(OPEN)
-  resolvedById    String?
-  resolutionNotes String?          @db.Text
-
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-
-  @@map("conflict_flags")
-}
-
-// ─────────────────────────────────────────────────────────────
-// 7. CUSTOMER POC PORTAL (Zero-Leakage Private Links)
-// ─────────────────────────────────────────────────────────────
-enum POCStatus {
-  ACTIVE
+  ACCEPTED
   EXPIRED
   REVOKED
 }
 
-model CustomerPOC {
-  id              String     @id @default(uuid())
-  projectId       String     @unique
-  project         Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  token           String     @unique // Encrypted random secret token
-  expiresAt       DateTime
-  status          POCStatus  @default(ACTIVE)
-  managerApproved Boolean    @default(false) // Manager gatekeeper
-  approvedById    String?
-  approvedAt      DateTime?
-  viewCount       Int        @default(0)
-
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
-
-  @@map("customer_pocs")
+enum SubscriptionPlan {
+  TRIAL
+  BASE
+  ENTERPRISE
+  CUSTOM
 }
 
-// ─────────────────────────────────────────────────────────────
-// 8. AUDIT LOGS (Traceability)
-// ─────────────────────────────────────────────────────────────
-model AuditLog {
-  id        String   @id @default(uuid())
-  userId    String?
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  projectId String?
-  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  action    String
-  details   Json?
-  ipAddress String?
+enum SubscriptionStatus {
+  TRIALING
+  PAST_DUE
+  PAUSED
+  ACTIVE
+  CANCELLED
+  EXPIRED
+}
 
-  createdAt DateTime @default(now())
+enum BillingInterval {
+  MONTHLY
+  ANNUAL
+}
 
-  @@map("audit_logs")
+enum SubscriptionEventType {
+  CREATED
+  ACTIVATED
+  UPGRADED
+  DOWNGRADED
+  RENEWED
+  PAYMENT_SUCCESS
+  PAYMENT_FAILED
+  CANCELLED
+  PAUSED
+  RESUMED
+  EXPIRED
+  TRIAL_STARTED
+  TRIAL_ENDED
+}
+
+enum FeatureValueType {
+  BOOLEAN
+  INTEGER
+  STRING
+  JSON
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+  UNCOLLECTIBLE
+  FAILED
+}
+
+model Company {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String   @unique
+  email       String   
+  phone       String
+  website     String?
+
+  address   String?
+  city      String?
+  state     String?
+  country   String?
+  pincode   String?
+
+
+  status      CompanyStatus @default(PENDING)
+  timezone    String         @default("Asia/Kolkata")
+  currency    String         @default("INR")
+
+  logoUrl     String?
+
+  trialEndsAt DateTime?
+
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  deletedAt   DateTime?
+
+  users       User[]
+  roles       Role[]
+  invitations Invitation[]
+  invoices Invoice[]
+
+  subscriptions Subscription[]
+  projects       Project[]
+
+  @@index([status])
+  @@index([slug])
+  @@map("companies")
+}
+
+model User {
+  id          String             @id @default(uuid()) @db.Uuid
+
+  companyId   String?            @db.Uuid
+
+  scope       PlatformUserScope  @default(TENANT)
+
+  name        String
+  email       String             @unique
+  passwordHash String
+
+  phone       String?
+
+  status      UserStatus         @default(INVITED)
+
+  reportsToId String?            @db.Uuid
+
+  emailVerifiedAt DateTime?
+
+  mustChangePassword Boolean      @default(false)
+
+  lastLoginAt DateTime?
+
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  deletedAt   DateTime?
+
+  company     Company?            @relation(fields: [companyId], references: [id])
+
+  manager     User?               @relation("UserHierarchy", fields: [reportsToId], references: [id])
+  subordinates User[]             @relation("UserHierarchy")
+
+
+  memberships UserRole[]
+  invitationsSent Invitation[]    @relation("InvitationSender")
+
+  sessions    Session[]
+
+  passwordResetTokens PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
+
+  @@index([companyId])
+  @@index([companyId, reportsToId])
+  @@index([reportsToId])
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+
+  companyId   String   @db.Uuid
+
+  name        String
+  slug        String
+
+  description String?
+
+  isSystem    Boolean  @default(false)
+  isActive    Boolean  @default(true)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company     Company  @relation(fields: [companyId], references: [id])
+
+  users       UserRole[]
+  permissions RolePermission[]
+
+  @@unique([companyId, slug])
+  @@index([companyId])
+  @@map("roles")
+}
+
+model UserRole {
+  userId      String   @db.Uuid
+  roleId      String   @db.Uuid
+
+  assignedAt  DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+
+  code        String   @unique
+  module      String
+  action      String
+
+  description String?
+
+  createdAt   DateTime @default(now())
+
+  roles       RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String   @db.Uuid
+  permissionId String   @db.Uuid
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model Invitation {
+  id          String             @id @default(uuid()) @db.Uuid
+
+  companyId   String             @db.Uuid
+
+  email       String
+  name        String?
+
+  tokenHash   String             @unique
+
+  roleId      String?            @db.Uuid
+  reportsToId String?            @db.Uuid
+
+  status      InvitationStatus   @default(PENDING)
+
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+
+  invitedById String             @db.Uuid
+
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  company     Company             @relation(fields: [companyId], references: [id])
+
+  invitedBy   User                @relation("InvitationSender", fields: [invitedById], references: [id])
+
+  @@index([companyId, email])
+  @@index([companyId, status])
+  @@index([expiresAt])
+  @@map("invitations")
+}
+
+model Session {
+  id            String   @id @default(uuid()) @db.Uuid
+
+  userId        String   @db.Uuid
+
+  refreshTokenHash String @unique
+
+  ipAddress     String?
+  userAgent     String?
+
+  expiresAt     DateTime
+  revokedAt     DateTime?
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id          String   @id @default(uuid()) @db.Uuid
+
+  userId      String   @db.Uuid
+
+  tokenHash   String   @unique
+
+  expiresAt   DateTime
+  usedAt      DateTime?
+
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model EmailVerificationOtp {
+  id          String   @id @default(uuid()) @db.Uuid
+
+  userId      String   @db.Uuid
+
+  otpHash     String
+
+  expiresAt   DateTime
+  usedAt      DateTime?
+
+  attempts    Int      @default(0)
+
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("email_verification_otps")
+}
+
+model Plan {
+  id          String   @id @default(uuid()) @db.Uuid
+
+  name        String
+  slug        String   @unique
+
+  description String?
+
+  monthlyPrice Decimal  @db.Decimal(12, 2)
+  yearlyPrice  Decimal  @db.Decimal(12, 2)
+
+  isActive    Boolean  @default(true)
+  isPublic    Boolean  @default(true)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  features      PlanFeature[]
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Feature {
+  id          String             @id @default(uuid()) @db.Uuid
+
+  code        String             @unique
+  name        String
+  description String?
+
+  valueType   FeatureValueType
+
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  plans       PlanFeature[]
+
+  @@map("features")
+}
+
+model PlanFeature {
+  planId      String   @db.Uuid
+  featureId   String   @db.Uuid
+
+  value       Json
+
+  plan        Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  feature     Feature  @relation(fields: [featureId], references: [id], onDelete: Cascade)
+
+  @@id([planId, featureId])
+  @@map("plan_features")
+}
+
+model Subscription {
+  id          String             @id @default(uuid()) @db.Uuid
+
+  companyId   String             @db.Uuid
+  planId      String             @db.Uuid
+
+  status      SubscriptionStatus @default(TRIALING)
+
+  billingInterval BillingInterval
+
+  provider            String?
+  providerCustomerId  String?
+  providerSubscriptionId String?
+
+  startedAt           DateTime
+  trialStartAt        DateTime?
+  trialEndAt          DateTime?
+
+  currentPeriodStart  DateTime?
+  currentPeriodEnd    DateTime?
+
+  cancelledAt         DateTime?
+  cancelAtPeriodEnd   Boolean   @default(false)
+
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  company             Company   @relation(fields: [companyId], references: [id])
+  plan                Plan      @relation(fields: [planId], references: [id])
+
+  events              SubscriptionEvent[]
+  invoices            Invoice[]
+
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([providerSubscriptionId])
+  @@map("subscriptions")
+}
+
+model SubscriptionEvent {
+  id             String                @id @default(uuid()) @db.Uuid
+
+  subscriptionId String                @db.Uuid
+
+  eventType      SubscriptionEventType
+
+  providerEventId String?
+
+  previousPlanId String?               @db.Uuid
+  newPlanId      String?               @db.Uuid
+
+  metadata       Json?
+
+  createdAt      DateTime              @default(now())
+
+  subscription   Subscription          @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId])
+  @@index([eventType])
+  @@index([providerEventId])
+  @@map("subscription_events")
+}
+
+model Invoice {
+  id              String        @id @default(uuid()) @db.Uuid
+
+  companyId       String        @db.Uuid
+  subscriptionId  String        @db.Uuid
+
+  invoiceNumber   String        @unique
+
+  amount          Decimal       @db.Decimal(12, 2)
+  currency        String        @default("INR")
+
+  status          InvoiceStatus @default(DRAFT)
+
+  providerInvoiceId String?
+
+  issuedAt        DateTime?
+  dueAt           DateTime?
+  paidAt          DateTime?
+
+  metadata        Json?
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  company         Company       @relation(fields: [companyId], references: [id])
+  subscription    Subscription  @relation(fields: [subscriptionId], references: [id])
+
+  @@index([companyId])
+  @@index([subscriptionId])
+  @@index([status])
+  @@map("invoices")
 }
