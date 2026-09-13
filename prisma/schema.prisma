@@ -132,7 +132,6 @@ enum ProjectStage {
 enum ProjectAccessLevel {
   FRONTEND_ONLY
   BACKEND_ONLY
-  UI_UX_ONLY
   BOTH
   OVERVIEW_ONLY
   FULL_ACCESS
@@ -149,6 +148,165 @@ enum QuotationStatus {
   APPROVED
   REJECTED
   REVISED
+}
+
+enum DocumentStatus {
+  DRAFT
+  IN_REVIEW
+  VERIFIED
+  PUBLISHED
+  LOCKED
+  ARCHIVED
+}
+
+enum DocumentSectionType {
+  OVERVIEW
+  REQUIREMENTS
+  FRONTEND
+  BACKEND
+  API
+  DATABASE
+  ER_DIAGRAM
+  QA
+  DESIGN
+  DEPLOYMENT
+  OTHER
+}
+
+enum DocumentSectionStatus {
+  DRAFT
+  IN_PROGRESS
+  SUBMITTED
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  LOCKED
+}
+
+enum DocumentVersionStatus {
+  DRAFT
+  COMPILING
+  READY_FOR_REVIEW
+  VERIFIED
+  PUBLISHED
+  SUPERSEDED
+  ARCHIVED
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ReviewDecision {
+  PENDING
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+}
+
+enum EditRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+enum DesignAssignmentStatus {
+  ASSIGNED
+  IN_PROGRESS
+  SUBMITTED
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+enum DesignFeedbackStatus {
+  OPEN
+  RESOLVED
+  REOPENED
+}
+
+enum FileStatus {
+  UPLOADING
+  PROCESSING
+  ACTIVE
+  FAILED
+  ARCHIVED
+  DELETED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  BLOCKED
+  IN_REVIEW
+  COMPLETED
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum StagingStatus {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum QueryStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  ANSWERED
+  RESOLVED
+  CLOSED
+  REOPENED
+}
+
+enum QueryPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ConflictStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+  REJECTED
+  CLOSED
+}
+
+enum ConflictSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ProjectReviewType {
+  TECHNICAL_VERIFICATION
+  DESIGN_VERIFICATION
+  FINAL_VERIFICATION
+}
+
+enum ProjectReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
 }
 
 model Company {
@@ -1070,7 +1228,1029 @@ model QuotationItem {
   updatedAt    DateTime @updatedAt
 
   quotation    Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  
+
   @@index([quotationId])
   @@map("quotation_items")
+}
+
+model ProjectDocument {
+  id              String         @id @default(uuid()) @db.Uuid
+
+  companyId       String         @db.Uuid
+  projectId       String         @unique @db.Uuid
+
+  title           String
+
+  status          DocumentStatus @default(DRAFT)
+
+  currentVersionNumber Int       @default(1)
+
+  publishedVersionId String?     @db.Uuid
+
+  lockedAt        DateTime?
+  publishedAt     DateTime?
+
+  createdById     String         @db.Uuid
+  publishedById   String?        @db.Uuid
+
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  deletedAt       DateTime?
+
+  company         Company        @relation(fields: [companyId], references: [id])
+
+  project         Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  versions        DocumentVersion[]
+
+  publishedVersion DocumentVersion? @relation(
+    "PublishedDocumentVersion",
+    fields: [publishedVersionId],
+    references: [id]
+  )
+
+  sections        DocumentSection[]
+
+  createdBy       User           @relation("DocumentCreator", fields: [createdById], references: [id])
+  publishedBy     User?          @relation("DocumentPublisher", fields: [publishedById], references: [id])
+
+  @@index([companyId])
+  @@index([companyId, status])
+  @@map("project_documents")
+}
+
+model DocumentVersion {
+  id              String                @id @default(uuid()) @db.Uuid
+
+  companyId       String                @db.Uuid
+  documentId      String                @db.Uuid
+
+  versionNumber   Int
+
+  status          DocumentVersionStatus @default(DRAFT)
+
+  changeSummary   String?
+
+  compiledContent Json?
+
+  createdById     String                @db.Uuid
+
+  verifiedById    String?               @db.Uuid
+  verifiedAt      DateTime?
+
+  publishedAt     DateTime?
+
+  createdAt       DateTime              @default(now())
+
+  company         Company               @relation(fields: [companyId], references: [id])
+
+  document        ProjectDocument       @relation(
+    fields: [documentId],
+    references: [id],
+    onDelete: Cascade
+  )
+
+  publishedFor    ProjectDocument?      @relation("PublishedDocumentVersion")
+
+  createdBy       User                  @relation("DocumentVersionCreator", fields: [createdById], references: [id])
+  verifiedBy      User?                 @relation("DocumentVersionVerifier", fields: [verifiedById], references: [id])
+
+  sectionVersions DocumentSectionVersion[]
+
+  @@unique([documentId, versionNumber])
+  @@index([companyId])
+  @@index([documentId])
+  @@index([documentId, status])
+  @@map("document_versions")
+}
+
+model DocumentSection {
+  id              String                 @id @default(uuid()) @db.Uuid
+
+  companyId       String                 @db.Uuid
+  documentId      String                 @db.Uuid
+
+  type            DocumentSectionType
+
+  title           String
+
+  ownerId         String                 @db.Uuid
+
+  status          DocumentSectionStatus  @default(DRAFT)
+
+  sortOrder       Int                    @default(0)
+
+  isLocked        Boolean                @default(false)
+  lockedAt        DateTime?
+
+  currentVersionNumber Int               @default(1)
+
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  deletedAt       DateTime?
+
+  company         Company                @relation(fields: [companyId], references: [id])
+
+  document        ProjectDocument        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  owner           User                   @relation("DocumentSectionOwner", fields: [ownerId], references: [id])
+
+  versions        DocumentSectionVersion[]
+  submissions     SectionSubmission[]
+  reviews         SectionReview[]
+
+  editRequests    EditRequest[]
+
+  queries         Query[]
+  conflicts       Conflict[]
+
+  designAssignments DesignAssignment[]
+
+  @@index([companyId])
+  @@index([documentId])
+  @@index([ownerId])
+  @@index([documentId, sortOrder])
+  @@index([companyId, status])
+  @@map("document_sections")
+}
+
+model DocumentSectionVersion {
+  id              String   @id @default(uuid()) @db.Uuid
+
+  companyId       String   @db.Uuid
+
+  sectionId       String   @db.Uuid
+  documentVersionId String @db.Uuid
+
+  versionNumber   Int
+
+  content         Json
+
+  plainText       String?
+
+  contentHash     String?
+
+  isAiGenerated   Boolean  @default(false)
+
+  aiMetadata      Json?
+
+  createdById     String   @db.Uuid
+
+  createdAt       DateTime @default(now())
+
+  company         Company @relation(fields: [companyId], references: [id])
+
+  section         DocumentSection @relation(
+    fields: [sectionId],
+    references: [id],
+    onDelete: Cascade
+  )
+
+  documentVersion DocumentVersion @relation(
+    fields: [documentVersionId],
+    references: [id],
+    onDelete: Cascade
+  )
+
+  createdBy       User @relation(
+    "DocumentSectionVersionCreator",
+    fields: [createdById],
+    references: [id]
+  )
+
+  submissions     SectionSubmission[]
+  reviews         SectionReview[]
+
+  @@unique([sectionId, versionNumber])
+  @@unique([documentVersionId, sectionId])
+  @@index([companyId])
+  @@index([sectionId])
+  @@index([documentVersionId])
+  @@map("document_section_versions")
+}
+
+model SectionSubmission {
+  id                String           @id @default(uuid()) @db.Uuid
+
+  companyId         String           @db.Uuid
+  sectionId         String           @db.Uuid
+  sectionVersionId  String           @db.Uuid
+
+  submittedById     String           @db.Uuid
+
+  status            SubmissionStatus @default(SUBMITTED)
+
+  notes             String?
+
+  submittedAt       DateTime         @default(now())
+  decidedAt         DateTime?
+
+  company           Company          @relation(fields: [companyId], references: [id])
+
+  section           DocumentSection  @relation(
+    fields: [sectionId],
+    references: [id],
+    onDelete: Cascade
+  )
+
+  sectionVersion    DocumentSectionVersion @relation(
+    fields: [sectionVersionId],
+    references: [id]
+  )
+
+  submittedBy       User @relation(
+    "SectionSubmitter",
+    fields: [submittedById],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([sectionId])
+  @@index([sectionVersionId])
+  @@index([submittedById])
+  @@map("section_submissions")
+}
+
+model SectionReview {
+  id               String         @id @default(uuid()) @db.Uuid
+
+  companyId        String         @db.Uuid
+
+  sectionId        String         @db.Uuid
+  sectionVersionId String         @db.Uuid
+
+  reviewerId       String         @db.Uuid
+
+  decision         ReviewDecision @default(PENDING)
+
+  reason           String?
+
+  reviewedAt       DateTime?
+
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  company          Company        @relation(fields: [companyId], references: [id])
+
+  section          DocumentSection @relation(
+    fields: [sectionId],
+    references: [id],
+    onDelete: Cascade
+  )
+
+  sectionVersion   DocumentSectionVersion @relation(
+    fields: [sectionVersionId],
+    references: [id]
+  )
+
+  reviewer         User @relation(
+    "SectionReviewer",
+    fields: [reviewerId],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([sectionId])
+  @@index([sectionVersionId])
+  @@index([reviewerId])
+  @@map("section_reviews")
+}
+
+model EditRequest {
+  id               String            @id @default(uuid()) @db.Uuid
+
+  companyId        String            @db.Uuid
+
+  projectId        String            @db.Uuid
+  documentId       String            @db.Uuid
+  sectionId        String            @db.Uuid
+
+  requestedById    String            @db.Uuid
+  approvedById     String?           @db.Uuid
+
+  status           EditRequestStatus @default(PENDING)
+
+  reason           String
+
+  requestedAt      DateTime          @default(now())
+
+  approvedAt       DateTime?
+  rejectedAt       DateTime?
+  completedAt      DateTime?
+
+  rejectionReason  String?
+
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  company          Company           @relation(fields: [companyId], references: [id])
+
+  project          Project           @relation(fields: [projectId], references: [id])
+
+  document         ProjectDocument   @relation(fields: [documentId], references: [id])
+
+  section          DocumentSection   @relation(
+    fields: [sectionId],
+    references: [id]
+  )
+
+  requestedBy      User @relation(
+    "EditRequestRequester",
+    fields: [requestedById],
+    references: [id]
+  )
+
+  approvedBy       User? @relation(
+    "EditRequestApprover",
+    fields: [approvedById],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([sectionId])
+  @@index([status])
+  @@index([requestedById])
+  @@map("edit_requests")
+}
+
+model DesignAssignment {
+  id             String                 @id @default(uuid()) @db.Uuid
+
+  companyId      String                 @db.Uuid
+
+  projectId      String                 @db.Uuid
+  sectionId      String?                @db.Uuid
+
+  designerId     String                 @db.Uuid
+  assignedById   String                 @db.Uuid
+
+  screenName     String
+  screenKey      String?
+
+  description    String?
+
+  status         DesignAssignmentStatus @default(ASSIGNED)
+
+  dueDate        DateTime?
+
+  assignedAt     DateTime               @default(now())
+  completedAt    DateTime?
+
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  company        Company                @relation(fields: [companyId], references: [id])
+
+  project        Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  section        DocumentSection?       @relation(
+    fields: [sectionId],
+    references: [id]
+  )
+
+  designer       User @relation(
+    "DesignerAssignments",
+    fields: [designerId],
+    references: [id]
+  )
+
+  assignedBy     User @relation(
+    "DesignAssignmentCreator",
+    fields: [assignedById],
+    references: [id]
+  )
+
+  assets         DesignAsset[]
+  versions       DesignVersion[]
+  feedback       DesignFeedback[]
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([designerId])
+  @@index([sectionId])
+  @@index([status])
+  @@map("design_assignments")
+}
+
+model DesignAsset {
+  id             String   @id @default(uuid()) @db.Uuid
+
+  companyId      String   @db.Uuid
+
+  projectId      String   @db.Uuid
+  assignmentId   String   @db.Uuid
+
+  uploadedById   String   @db.Uuid
+
+  name           String
+  fileName       String
+  mimeType       String
+  fileSize       BigInt
+
+  storageKey     String
+  storageUrl     String?
+
+  width          Int?
+  height         Int?
+
+  version        Int      @default(1)
+
+  createdAt      DateTime @default(now())
+
+  company        Company @relation(fields: [companyId], references: [id])
+
+  project        Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  assignment     DesignAssignment @relation(
+    fields: [assignmentId],
+    references: [id],
+    onDelete: Cascade
+  )
+
+  uploadedBy     User @relation(
+    "DesignAssetUploader",
+    fields: [uploadedById],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([assignmentId])
+  @@index([uploadedById])
+  @@map("design_assets")
+}
+
+model DesignVersion {
+  id             String   @id @default(uuid()) @db.Uuid
+
+  companyId      String   @db.Uuid
+
+  assignmentId   String   @db.Uuid
+
+  versionNumber  Int
+
+  description    String?
+  metadata       Json?
+
+  createdById    String   @db.Uuid
+
+  createdAt      DateTime @default(now())
+
+  company        Company @relation(fields: [companyId], references: [id])
+
+  assignment     DesignAssignment @relation(
+    fields: [assignmentId],
+    references: [id],
+    onDelete: Cascade
+  )
+
+  createdBy      User @relation(
+    "DesignVersionCreator",
+    fields: [createdById],
+    references: [id]
+  )
+
+  @@unique([assignmentId, versionNumber])
+  @@index([companyId])
+  @@index([assignmentId])
+  @@map("design_versions")
+}
+
+model DesignFeedback {
+  id             String               @id @default(uuid()) @db.Uuid
+
+  companyId      String               @db.Uuid
+
+  projectId      String               @db.Uuid
+  assignmentId   String               @db.Uuid
+
+  designVersionId String?             @db.Uuid
+
+  createdById    String               @db.Uuid
+
+  message        String
+
+  status         DesignFeedbackStatus @default(OPEN)
+
+  resolvedById   String?              @db.Uuid
+  resolvedAt    DateTime?
+
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  company        Company              @relation(fields: [companyId], references: [id])
+
+  project        Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  assignment     DesignAssignment     @relation(
+    fields: [assignmentId],
+    references: [id],
+    onDelete: Cascade
+  )
+
+  designVersion  DesignVersion?       @relation(
+    fields: [designVersionId],
+    references: [id]
+  )
+
+  createdBy      User @relation(
+    "DesignFeedbackCreator",
+    fields: [createdById],
+    references: [id]
+  )
+
+  resolvedBy     User? @relation(
+    "DesignFeedbackResolver",
+    fields: [resolvedById],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([assignmentId])
+  @@index([designVersionId])
+  @@index([status])
+  @@map("design_feedback")
+}
+
+model FileAsset {
+  id             String     @id @default(uuid()) @db.Uuid
+
+  companyId      String     @db.Uuid
+
+  projectId      String?    @db.Uuid
+
+  uploadedById   String     @db.Uuid
+
+  name           String
+  originalName   String
+
+  mimeType       String
+  extension      String?
+  fileSize       BigInt
+
+  storageProvider String
+  storageKey      String
+
+  checksum       String?
+
+  status         FileStatus @default(PROCESSING)
+
+  isPublic       Boolean    @default(false)
+
+  metadata       Json?
+
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  deletedAt      DateTime?
+
+  company        Company    @relation(fields: [companyId], references: [id])
+
+  project        Project?   @relation(fields: [projectId], references: [id])
+
+  uploadedBy     User       @relation(
+    "FileUploader",
+    fields: [uploadedById],
+    references: [id]
+  )
+
+  versions       FileVersion[]
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([uploadedById])
+  @@index([storageKey])
+  @@index([status])
+  @@map("file_assets")
+}
+
+model FileVersion {
+  id             String   @id @default(uuid()) @db.Uuid
+
+  companyId      String   @db.Uuid
+  fileId         String   @db.Uuid
+
+  versionNumber  Int
+
+  storageKey     String
+  fileSize       BigInt
+
+  checksum       String?
+
+  uploadedById   String   @db.Uuid
+
+  createdAt      DateTime @default(now())
+
+  company        Company @relation(fields: [companyId], references: [id])
+
+  file           FileAsset @relation(
+    fields: [fileId],
+    references: [id],
+    onDelete: Cascade
+  )
+
+  uploadedBy     User @relation(
+    "FileVersionUploader",
+    fields: [uploadedById],
+    references: [id]
+  )
+
+  @@unique([fileId, versionNumber])
+  @@index([companyId])
+  @@index([fileId])
+  @@map("file_versions")
+}
+
+model Task {
+  id             String       @id @default(uuid()) @db.Uuid
+
+  companyId      String       @db.Uuid
+  projectId      String       @db.Uuid
+
+  sectionId      String?      @db.Uuid
+
+  title          String
+  description    String?
+
+  status         TaskStatus   @default(TODO)
+  priority       TaskPriority @default(MEDIUM)
+
+  assignedToId   String?      @db.Uuid
+  reviewerId     String?      @db.Uuid
+  createdById    String       @db.Uuid
+
+  dueDate        DateTime?
+  completedAt    DateTime?
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
+
+  company        Company      @relation(fields: [companyId], references: [id])
+
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  section        DocumentSection? @relation(
+    fields: [sectionId],
+    references: [id]
+  )
+
+  assignedTo     User? @relation(
+    "TaskAssignee",
+    fields: [assignedToId],
+    references: [id]
+  )
+
+  reviewer       User? @relation(
+    "TaskReviewer",
+    fields: [reviewerId],
+    references: [id]
+  )
+
+  createdBy      User @relation(
+    "TaskCreator",
+    fields: [createdById],
+    references: [id]
+  )
+
+  comments       TaskComment[]
+  history        TaskHistory[]
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([sectionId])
+  @@index([assignedToId])
+  @@index([reviewerId])
+  @@index([status])
+  @@index([priority])
+  @@map("tasks")
+}
+
+model TaskComment {
+  id          String   @id @default(uuid()) @db.Uuid
+
+  companyId   String   @db.Uuid
+  taskId      String   @db.Uuid
+  authorId    String   @db.Uuid
+
+  message     String
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company     Company @relation(fields: [companyId], references: [id])
+
+  task        Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  author      User    @relation(
+    "TaskCommentAuthor",
+    fields: [authorId],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([taskId, createdAt])
+  @@map("task_comments")
+}
+
+model TaskHistory {
+  id          String   @id @default(uuid()) @db.Uuid
+
+  companyId   String   @db.Uuid
+  taskId      String   @db.Uuid
+
+  actorId     String   @db.Uuid
+
+  field       String
+  oldValue    String?
+  newValue    String?
+
+  createdAt   DateTime @default(now())
+
+  company     Company @relation(fields: [companyId], references: [id])
+
+  task        Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  actor       User    @relation(
+    "TaskHistoryActor",
+    fields: [actorId],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([taskId, createdAt])
+  @@index([actorId])
+  @@map("task_history")
+}
+
+model StagingItem {
+  id            String        @id @default(uuid()) @db.Uuid
+
+  companyId     String        @db.Uuid
+  projectId     String        @db.Uuid
+
+  userId        String        @db.Uuid
+
+  fileId        String?       @db.Uuid
+
+  title         String
+  description   String?
+
+  status        StagingStatus @default(DRAFT)
+
+  submittedAt   DateTime?
+  reviewedAt    DateTime?
+
+  reviewedById  String?       @db.Uuid
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  company       Company      @relation(fields: [companyId], references: [id])
+
+  project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  user          User         @relation(
+    "StagingOwner",
+    fields: [userId],
+    references: [id]
+  )
+
+  file          FileAsset?   @relation(
+    fields: [fileId],
+    references: [id]
+  )
+
+  reviewedBy    User?        @relation(
+    "StagingReviewer",
+    fields: [reviewedById],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([userId])
+  @@index([status])
+  @@map("staging_items")
+}
+
+model Query {
+  id            String       @id @default(uuid()) @db.Uuid
+
+  companyId     String       @db.Uuid
+  projectId     String       @db.Uuid
+  sectionId     String?      @db.Uuid
+
+  raisedById    String       @db.Uuid
+  assignedToId  String?      @db.Uuid
+
+  title         String
+  description   String
+
+  priority      QueryPriority @default(MEDIUM)
+  status        QueryStatus   @default(OPEN)
+
+  dueDate       DateTime?
+  resolvedAt    DateTime?
+
+  resolution    String?
+
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  company       Company      @relation(fields: [companyId], references: [id])
+
+  project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  section       DocumentSection? @relation(
+    fields: [sectionId],
+    references: [id]
+  )
+
+  raisedBy      User @relation(
+    "QueryRaisedBy",
+    fields: [raisedById],
+    references: [id]
+  )
+
+  assignedTo    User? @relation(
+    "QueryAssignee",
+    fields: [assignedToId],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([sectionId])
+  @@index([raisedById])
+  @@index([assignedToId])
+  @@index([status])
+  @@index([priority])
+  @@index([dueDate])
+  @@map("queries")
+}
+
+model Conflict {
+  id             String          @id @default(uuid()) @db.Uuid
+
+  companyId      String          @db.Uuid
+  projectId      String          @db.Uuid
+  sectionId      String?         @db.Uuid
+
+  raisedById     String          @db.Uuid
+  assignedToId   String?         @db.Uuid
+
+  title          String
+  description    String
+
+  requirementContext String?
+
+  severity       ConflictSeverity @default(MEDIUM)
+
+  status         ConflictStatus   @default(OPEN)
+
+  resolutionNote String?
+
+  resolvedById   String?          @db.Uuid
+  resolvedAt     DateTime?
+
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  company        Company          @relation(fields: [companyId], references: [id])
+
+  project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  section        DocumentSection? @relation(
+    fields: [sectionId],
+    references: [id]
+  )
+
+  raisedBy       User @relation(
+    "ConflictRaisedBy",
+    fields: [raisedById],
+    references: [id]
+  )
+
+  assignedTo     User? @relation(
+    "ConflictAssignee",
+    fields: [assignedToId],
+    references: [id]
+  )
+
+  resolvedBy     User? @relation(
+    "ConflictResolver",
+    fields: [resolvedById],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([sectionId])
+  @@index([status])
+  @@index([severity])
+  @@index([assignedToId])
+  @@map("conflicts")
+}
+
+model SectionFeedback {
+  id            String   @id @default(uuid()) @db.Uuid
+
+  companyId     String   @db.Uuid
+
+  projectId     String   @db.Uuid
+  sectionId     String   @db.Uuid
+  sectionVersionId String? @db.Uuid
+
+  createdById   String   @db.Uuid
+
+  message       String
+
+  resolved      Boolean  @default(false)
+
+  resolvedById  String?  @db.Uuid
+  resolvedAt    DateTime?
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  company       Company @relation(fields: [companyId], references: [id])
+
+  project       Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  section       DocumentSection @relation(
+    fields: [sectionId],
+    references: [id],
+    onDelete: Cascade
+  )
+
+  sectionVersion DocumentSectionVersion? @relation(
+    fields: [sectionVersionId],
+    references: [id]
+  )
+
+  createdBy     User @relation(
+    "SectionFeedbackCreator",
+    fields: [createdById],
+    references: [id]
+  )
+
+  resolvedBy    User? @relation(
+    "SectionFeedbackResolver",
+    fields: [resolvedById],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([sectionId])
+  @@index([sectionVersionId])
+  @@index([resolved])
+  @@map("section_feedback")
+}
+
+model ProjectReview {
+  id              String              @id @default(uuid()) @db.Uuid
+
+  companyId       String              @db.Uuid
+  projectId       String              @db.Uuid
+
+  documentVersionId String?            @db.Uuid
+
+  reviewerId      String              @db.Uuid
+
+  type            ProjectReviewType
+
+  status          ProjectReviewStatus @default(PENDING)
+
+  reason          String?
+
+  reviewedAt      DateTime?
+
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  company         Company             @relation(fields: [companyId], references: [id])
+
+  project         Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  documentVersion DocumentVersion?    @relation(
+    fields: [documentVersionId],
+    references: [id]
+  )
+
+  reviewer        User                @relation(
+    "ProjectReviewer",
+    fields: [reviewerId],
+    references: [id]
+  )
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([documentVersionId])
+  @@index([reviewerId])
+  @@index([type])
+  @@index([status])
+  @@map("project_reviews")
 }
