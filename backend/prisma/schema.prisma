@@ -203,7 +203,8 @@ model Company {
   projectStageHistory ProjectStageHistory[]
   projectStageSlas    ProjectStageSla[]
 
-  quotations Quotation[]
+  quotations          Quotation[]
+  projectRoles        ProjectRole[]
 
   @@index([status])
   @@index([slug])
@@ -254,7 +255,7 @@ model User {
   assignedLeads Lead[] @relation("LeadAssignee")
 
   passwordResetTokens PasswordResetToken[]
-  emailVerificationTokens EmailVerificationToken[]
+ emailVerificationOtps   EmailVerificationOtp[]
 
   projectMemberships ProjectMember[]
   projectPermissions ProjectMemberPermission[]
@@ -851,7 +852,7 @@ model Project {
   stageHistory ProjectStageHistory[]
   stageSlas    ProjectStageSla[]
 
-  quotation   Quotation?
+  quotation   Quotation[]
 
   @@unique([companyId, code])
   @@index([companyId])
