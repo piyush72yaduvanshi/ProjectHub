@@ -362,6 +362,32 @@ model Company {
   projectStageSlas    ProjectStageSla[]
 
   quotations Quotation[]
+  documents              ProjectDocument[]
+  documentVersions       DocumentVersion[]
+  documentSections       DocumentSection[]
+  documentSectionVersions DocumentSectionVersion[]
+
+  sectionSubmissions     SectionSubmission[]
+  sectionReviews         SectionReview[]
+  editRequests           EditRequest[]
+  projectReviews         ProjectReview[]
+
+  designAssignments      DesignAssignment[]
+  designAssets           DesignAsset[]
+  designVersions         DesignVersion[]
+  designFeedback         DesignFeedback[]
+
+  fileAssets             FileAsset[]
+  fileVersions           FileVersion[]
+
+  tasks                  Task[]
+  taskComments           TaskComment[]
+  taskHistory            TaskHistory[]
+  stagingItems           StagingItem[]
+
+  queries                Query[]
+  conflicts              Conflict[]
+  sectionFeedback        SectionFeedback[]
 
   @@index([status])
   @@index([slug])
@@ -425,6 +451,57 @@ model User {
 
   quotationsPrepared Quotation[] @relation("QuotationPreparedBy")
   quotationsApproved Quotation[] @relation("QuotationApprovedBy")
+
+  documentCreator              ProjectDocument[]          @relation("DocumentCreator")
+  documentPublisher            ProjectDocument[]          @relation("DocumentPublisher")
+
+  documentVersionCreator       DocumentVersion[]          @relation("DocumentVersionCreator")
+  documentVersionVerifier      DocumentVersion[]          @relation("DocumentVersionVerifier")
+
+  documentSectionOwner         DocumentSection[]          @relation("DocumentSectionOwner")
+  documentSectionVersionCreator DocumentSectionVersion[]  @relation("DocumentSectionVersionCreator")
+
+  sectionSubmitter             SectionSubmission[]        @relation("SectionSubmitter")
+  sectionReviewer              SectionReview[]            @relation("SectionReviewer")
+
+  editRequestsCreated          EditRequest[]              @relation("EditRequestRequester")
+  editRequestsApproved         EditRequest[]              @relation("EditRequestApprover")
+
+  projectReviewers             ProjectReview[]             @relation("ProjectReviewer")
+
+  designerAssignments          DesignAssignment[]          @relation("DesignerAssignments")
+  designAssignmentsCreated     DesignAssignment[]          @relation("DesignAssignmentCreator")
+
+  designAssetsUploaded         DesignAsset[]               @relation("DesignAssetUploader")
+  designVersionsCreated        DesignVersion[]             @relation("DesignVersionCreator")
+
+  designFeedbackCreated        DesignFeedback[]            @relation("DesignFeedbackCreator")
+  designFeedbackResolved       DesignFeedback[]            @relation("DesignFeedbackResolver")
+
+  filesUploaded                FileAsset[]                  @relation("FileUploader")
+  fileVersionsUploaded         FileVersion[]                @relation("FileVersionUploader")
+
+  tasksAssigned                Task[]                       @relation("TaskAssignee")
+  tasksReviewed               Task[]                       @relation("TaskReviewer")
+  tasksCreated                 Task[]                       @relation("TaskCreator")
+
+  taskComments                 TaskComment[]                 @relation("TaskCommentAuthor")
+  taskHistory                  TaskHistory[]                @relation("TaskHistoryActor")
+
+  stagingItems                 StagingItem[]                 @relation("StagingOwner")
+  stagingReviews              StagingItem[]                 @relation("StagingReviewer")
+
+  queriesRaised                Query[]                       @relation("QueryRaisedBy")
+  queriesAssigned             Query[]                       @relation("QueryAssignee")
+
+  conflictsRaised             Conflict[]                    @relation("ConflictRaisedBy")
+  conflictsAssigned           Conflict[]                    @relation("ConflictAssignee")
+  conflictsResolved           Conflict[]                    @relation("ConflictResolver")
+
+  sectionFeedbackCreated      SectionFeedback[]              @relation("SectionFeedbackCreator")
+  sectionFeedbackResolved     SectionFeedback[]              @relation("SectionFeedbackResolver")
+
+  clientsCreated Client[] @relation("ClientCreator")
 
   @@index([companyId])
   @@index([companyId, reportsToId])
@@ -849,6 +926,7 @@ model Client {
   status      String   @default("ACTIVE")
 
   createdById String   @db.Uuid
+  createdBy   User @relation("ClientCreator",fields: [createdById],references: [id])
 
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -1010,6 +1088,24 @@ model Project {
   stageSlas    ProjectStageSla[]
 
   quotation   Quotation?
+
+  documents          ProjectDocument[]
+  designAssignments  DesignAssignment[]
+  designAssets       DesignAsset[]
+  designFeedback     DesignFeedback[]
+
+  tasks              Task[]
+  stagingItems       StagingItem[]
+
+  queries            Query[]
+  conflicts          Conflict[]
+  sectionFeedback    SectionFeedback[]
+
+  reviews             ProjectReview[]
+
+  editRequests        EditRequest[]
+
+  fileAssets          FileAsset[]
 
   @@unique([companyId, code])
   @@index([companyId])
