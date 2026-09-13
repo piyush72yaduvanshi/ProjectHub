@@ -1070,7 +1070,7 @@ model QuotationItem {
   updatedAt    DateTime @updatedAt
 
   quotation    Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-
+  
   @@index([quotationId])
   @@map("quotation_items")
 }
