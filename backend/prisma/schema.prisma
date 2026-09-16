@@ -624,8 +624,37 @@ model Company {
 
   users       User[]
   roles       Role[]
-    invitations Invitation[]
-  sectionPermissions SectionPermission[]
+  invitations Invitation[]
+
+  subscriptions Subscription[]
+  invoices      Invoice[]
+
+  departments Department[]
+  teams       Team[]
+
+  clients        Client[]
+  clientContacts ClientContact[]
+
+  leads       Lead[]
+  leadActivities LeadActivity[]
+
+  projects    Project[]
+
+  projectMembers ProjectMember[]
+  projectPermissions ProjectMemberPermission[]
+
+  projectStageHistory ProjectStageHistory[]
+  projectStageSlas    ProjectStageSla[]
+
+  quotations Quotation[]
+  documents              ProjectDocument[]
+  documentVersions       DocumentVersion[]
+  documentSections       DocumentSection[]
+  documentSectionVersions DocumentSectionVersion[]
+
+  sectionSubmissions     SectionSubmission[]
+  sectionReviews         SectionReview[]
+  editRequests           EditRequest[]
   projectReviews         ProjectReview[]
 
   designs                Design[]
@@ -764,7 +793,6 @@ model User {
 
   passwordResetTokens PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
-  emailVerificationOtps   EmailVerificationOtp[]
 
   projectMemberships ProjectMember[]
   projectPermissions ProjectMemberPermission[]
@@ -1461,34 +1489,31 @@ model Project {
   owner   User    @relation("ProjectOwner", fields: [ownerId], references: [id])
   createdBy User  @relation("ProjectCreator", fields: [createdById], references: [id])
 
-  members          ProjectMember[]
-  assignments      ProjectAssignment[]
-  permissions      ProjectMemberPermission[]
-  stageHistory     ProjectStageHistory[]
-  stageSlas        ProjectStageSla[]
-  documents        ProjectDocument[]
-  documentSections DocumentSection[]
-  designs          Design[]
-  designAssignments DesignAssignment[]
-  designAssets     DesignAsset[]
-  tasks            Task[]
-  stagingItems     StagingItem[]
-  queries          Query[]
-  conflicts        Conflict[]
-  sectionFeedback SectionFeedback[]
-  reviews         ProjectReview[]
-  editRequests    EditRequest[]
-  projectEvents   ProjectEvent[]
-  testCases       TestCase[]
-  testRuns        TestRun[]
-  defects         Defect[]
-  qaSignoffs      QASignoff[]
-  apiCollections  ApiCollection[]
-  postmanCollections PostmanCollection[]
-  projectChat     ProjectChat?
-  projectPoc      ProjectPoc?
-  handbook        Handbook?
-  aiRequests      AIRequest[]
+  members     ProjectMember[]
+  permissions ProjectMemberPermission[]
+
+  stageHistory ProjectStageHistory[]
+  stageSlas    ProjectStageSla[]
+
+  quotation   Quotation?
+
+  documents          ProjectDocument[]
+  designAssignments  DesignAssignment[]
+  designAssets       DesignAsset[]
+  designFeedback     DesignFeedback[]
+
+  tasks              Task[]
+  stagingItems       StagingItem[]
+
+  queries            Query[]
+  conflicts          Conflict[]
+  sectionFeedback    SectionFeedback[]
+
+  reviews             ProjectReview[]
+
+  editRequests        EditRequest[]
+
+  fileAssets          FileAsset[]
 
   @@unique([companyId, code])
   @@index([companyId])
