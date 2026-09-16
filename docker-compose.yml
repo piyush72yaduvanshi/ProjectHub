@@ -47,7 +47,7 @@ services:
     container_name: projecthub_mailpit
     restart: unless-stopped
     ports:
-      - '${MAILPIT_PORT:-8025}:8025'
+      - '${MAILPIT_PORT:-8026}:8025'
     volumes:
       - mailpit_data:/data
 
