@@ -37,7 +37,7 @@ flowchart LR
     API -->|2. Returns Presigned PUT URL & storageKey| Client
     Client -->|3. PUT binary stream directly| MinIO[MinIO Storage Server]
     Client -->|4. Finalize file record with size & checksum| API
-    API -->|5. Creates FileAsset & Updates Quota| DB[(PostgreSQL)]
+    API -->|5. Creates FileAsset & Updates Quota| DB[("PostgreSQL")]
 ```
 
 ---

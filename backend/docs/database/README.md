@@ -6,6 +6,8 @@
 
 ProjectHub is a **multi-tenant SaaS platform** for project documentation, collaboration, and lifecycle management. This documentation covers all 102 models, their relationships, and practical usage patterns.
 
+> 📘 **Master Architecture & PRD Blueprint:** For the complete 75-section functional, architectural, screen-by-screen, and RBAC blueprint, see **[SYSTEM_DESIGN_AND_PRD.md](../SYSTEM_DESIGN_AND_PRD.md)**.
+
 ---
 
 ## 📖 Documentation Structure
