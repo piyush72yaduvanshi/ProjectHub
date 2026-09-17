@@ -17,18 +17,18 @@ Phase 12 delivers the operational monitoring and real-time collaboration layer:
 
 ```mermaid
 flowchart TD
-    Event[Domain Event: Stage Moved / Conflict Raised] --> Bus[Event Dispatcher]
+    Event["Domain Event: Stage Moved / Conflict Raised"] --> Bus["Event Dispatcher"]
     
-    Bus --> WS[WebSocket Gateway]
-    WS --> Room[Project Room: project_{projectId}]
-    Room --> Users[Connected Frontend Clients]
+    Bus --> WS["WebSocket Gateway"]
+    WS --> Room["Project Room: project_id"]
+    Room --> Users["Connected Frontend Clients"]
 
-    Bus --> Queue[BullMQ Notification Queue]
-    Queue --> InAppWorker[In-App Notification Worker]
-    Queue --> EmailWorker[Email Dispatch Worker]
+    Bus --> Queue["BullMQ Notification Queue"]
+    Queue --> InAppWorker["In-App Notification Worker"]
+    Queue --> EmailWorker["Email Dispatch Worker"]
     
     InAppWorker --> DB[("PostgreSQL notifications table")]
-    EmailWorker --> SMTP[SMTP / Amazon SES]
+    EmailWorker --> SMTP["SMTP / Amazon SES"]
 ```
 
 ---
