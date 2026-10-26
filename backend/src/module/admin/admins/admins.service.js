@@ -212,21 +212,22 @@ export const updateAdminRole = async (adminId, data, requesterId, context = {}) 
     throw error;
   }
 
-  // Get current admin to check if demoting from SUPER_ADMIN
-  const result = await updateAdminRoleRepo(adminId, validated.role);
+  // Get current admin to check their current role BEFORE making changes
+  const currentAdmin = await updateAdminById(adminId, {});
 
-  // Check last SUPER_ADMIN protection (if changing from SUPER_ADMIN to something else)
-  if (result.oldRole === 'SUPER_ADMIN' && validated.role !== 'SUPER_ADMIN') {
+  // Check last SUPER_ADMIN protection BEFORE making the change
+  if (currentAdmin.role === 'SUPER_ADMIN' && validated.role !== 'SUPER_ADMIN') {
     const activeSuperAdminCount = await countActiveSuperAdmins();
-    if (activeSuperAdminCount === 0) {
-      // Rollback - revert the role change
-      await updateAdminRoleRepo(adminId, 'SUPER_ADMIN');
+    if (activeSuperAdminCount <= 1) {
       const error = new Error('Cannot demote the last active SUPER_ADMIN');
       error.code = 'LAST_SUPER_ADMIN_PROTECTION';
       error.statusCode = 400;
       throw error;
     }
   }
+
+  // NOW proceed with the role change
+  const result = await updateAdminRoleRepo(adminId, validated.role);
 
   // Create audit log
   await createAuditLog({

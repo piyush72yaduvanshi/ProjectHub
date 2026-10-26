@@ -44,6 +44,22 @@ export const findAdminById = async (adminId) => {
 };
 
 /**
+ * Find a platform admin by ID with passwordHash (for password verification)
+ * @param {string} adminId - Admin UUID
+ * @returns {Promise<object|null>} Admin with passwordHash
+ */
+export const findAdminByIdWithPassword = async (adminId) => {
+  return await prisma.platformAdmin.findUnique({
+    where: { id: adminId },
+    select: {
+      id: true,
+      email: true,
+      passwordHash: true,
+    },
+  });
+};
+
+/**
  * Create a new admin session
  * @param {object} data - Session data
  * @param {string} data.adminId - Admin UUID

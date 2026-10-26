@@ -10,7 +10,7 @@ import {
   findAdminById,
   createAdminSession,
   findActiveAdminSession,
-  revokeAdminSession,
+  revokeAdminSession as revokeAdminSessionRepo,
   updateLastLogin,
   createAuditLog,
 } from './auth.repository.js';
@@ -207,7 +207,7 @@ export const logout = async (adminId, refreshToken, context = {}) => {
   }
 
   // 3. Revoke session
-  await revokeAdminSession(session.id);
+  await revokeAdminSessionRepo(session.id);
 
   // 4. Create audit log for logout
   await createAuditLog({
@@ -264,8 +264,9 @@ export const getProfile = async (adminId) => {
 export const changePassword = async (adminId, data, context = {}) => {
   const { oldPassword, newPassword } = data;
 
-  // Get admin with passwordHash
-  const admin = await findAdminByEmail((await findAdminById(adminId)).email);
+  // Get admin with passwordHash using dedicated repository function
+  const { findAdminByIdWithPassword } = await import('../auth/auth.repository.js');
+  const admin = await findAdminByIdWithPassword(adminId);
 
   if (!admin) {
     const error = new Error('Admin not found');
