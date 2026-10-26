@@ -6,11 +6,74 @@
 import { prisma } from '../../../config/prisma.js';
 
 /**
+ * Create tenant-scoped audit log entry
+ * @param {object} data - Audit log data
+ * @param {string} data.companyId - Company UUID (required)
+ * @param {string} data.actorUserId - User UUID who performed the action (required)
+ * @param {string} data.action - Action performed
+ * @param {string} data.entityType - Entity type
+ * @param {string} data.entityId - Entity UUID (optional)
+ * @param {object} data.oldValues - Previous values (optional)
+ * @param {object} data.newValues - New values (optional)
+ * @param {string} data.ipAddress - Client IP address (optional)
+ * @param {string} data.userAgent - Client user agent (optional)
+ * @returns {Promise<object>} Created audit log
+ */
+export async function createTenantAuditLog(data) {
+  return await prisma.auditLog.create({
+    data: {
+      companyId: data.companyId,
+      actorUserId: data.actorUserId,
+      action: data.action,
+      entityType: data.entityType,
+      entityId: data.entityId || null,
+      oldValues: data.oldValues || null,
+      newValues: data.newValues || null,
+      ipAddress: data.ipAddress || null,
+      userAgent: data.userAgent || null,
+      requestId: data.requestId || null,
+    },
+    select: {
+      id: true,
+      action: true,
+      entityType: true,
+      createdAt: true,
+    },
+  });
+}
+
+/**
+ * Validate password reset token expiry
+ * Queries PasswordResetToken where usedAt is null AND expiresAt >= now()
+ * @param {string} userId
+ * @param {string} tokenHash
+ * @returns {Promise<object|null>} Valid token or null
+ */
+export async function findValidPasswordResetToken(userId, tokenHash) {
+  return await prisma.passwordResetToken.findFirst({
+    where: {
+      userId,
+      tokenHash,
+      usedAt: null,
+      expiresAt: {
+        gte: new Date(),
+      },
+    },
+    select: {
+      id: true,
+      userId: true,
+      expiresAt: true,
+      createdAt: true,
+    },
+  });
+}
+
+/**
  * Get users by company with pagination and filters
  * @param {Object} options
  * @returns {Promise<Object>}
  */
-export async function getUsersByCompany({ companyId, page, limit, role, status, search }) {
+export async function getUsersByCompany({ companyId, page, limit, role, status, search, sortBy = 'createdAt', sortOrder = 'desc' }) {
   const skip = (page - 1) * limit;
 
   // Build where clause with tenant isolation
@@ -54,7 +117,7 @@ export async function getUsersByCompany({ companyId, page, limit, role, status, 
       where,
       skip,
       take: limit,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { [sortBy]: sortOrder },
       select: {
         id: true,
         name: true,
@@ -190,9 +253,22 @@ export async function updateUserStatus(userId, companyId, status) {
     return null;
   }
 
-  const updated = await prisma.user.update({
-    where: { id: userId },
+  // Update with companyId in where clause to prevent race condition
+  const result = await prisma.user.updateMany({
+    where: { 
+      id: userId,
+      companyId, // CRITICAL: Enforce tenant isolation in update
+    },
     data: { status },
+  });
+
+  if (result.count === 0) {
+    return null;
+  }
+
+  // Fetch the updated user
+  const updated = await prisma.user.findUnique({
+    where: { id: userId },
     select: {
       id: true,
       name: true,
@@ -349,7 +425,7 @@ export async function revokeUserSession(sessionId, userId, companyId) {
  * Revoke all user sessions
  * @param {string} userId
  * @param {string} companyId
- * @returns {Promise<number>}
+ * @returns {Promise<number|null>} Count if user exists, null if user not found
  */
 export async function revokeAllUserSessions(userId, companyId) {
   // Verify user belongs to company
@@ -362,7 +438,7 @@ export async function revokeAllUserSessions(userId, companyId) {
   });
 
   if (!user) {
-    return 0;
+    return null; // User not found
   }
 
   const result = await prisma.userSession.updateMany({
@@ -376,7 +452,7 @@ export async function revokeAllUserSessions(userId, companyId) {
     },
   });
 
-  return result.count;
+  return result.count; // Could be 0 if no active sessions
 }
 
 /**

@@ -222,3 +222,69 @@ export const listAdminsQuerySchema = z.object({
  * UUID validation schema
  */
 export const uuidSchema = z.string().uuid('Invalid UUID format');
+
+/**
+ * List users query validation schema (BLOCKER-2 fix)
+ */
+export const listUsersQuerySchema = z.object({
+  companyId: z
+    .string({ required_error: 'companyId is required' })
+    .uuid('Invalid companyId format'),
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1).max(10000)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 10))
+    .pipe(z.number().int().min(1).max(100)),
+  search: z.string().optional(),
+  status: z
+    .enum(['INVITED', 'ACTIVE', 'SUSPENDED', 'INACTIVE', 'DELETED'])
+    .optional(),
+  role: z.string().optional(),
+  sortBy: z
+    .enum(['createdAt', 'name', 'email', 'status', 'lastLoginAt'])
+    .optional()
+    .default('createdAt'),
+  sortOrder: z
+    .enum(['asc', 'desc'])
+    .optional()
+    .default('desc'),
+});
+
+/**
+ * Update user status validation schema (BLOCKER-2 fix)
+ */
+export const updateUserStatusSchema = z.object({
+  status: z.enum(['INVITED', 'ACTIVE', 'SUSPENDED', 'INACTIVE', 'DELETED'], {
+    required_error: 'status is required',
+    invalid_type_error: 'Invalid status value',
+  }),
+  companyId: z
+    .string({ required_error: 'companyId is required' })
+    .uuid('Invalid companyId format'),
+});
+
+/**
+ * Get user activity query validation schema (BLOCKER-2 fix)
+ */
+export const getUserActivityQuerySchema = z.object({
+  companyId: z
+    .string({ required_error: 'companyId is required' })
+    .uuid('Invalid companyId format'),
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1).max(10000)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 10))
+    .pipe(z.number().int().min(1).max(100)),
+  actionType: z.string().optional(),
+});
+

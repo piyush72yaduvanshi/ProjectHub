@@ -4,12 +4,14 @@
  */
 
 import * as usersRepository from './users.repository.js';
-import { createAuditLog } from '../../admin/auth/auth.repository.js';
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 
 // Valid UserStatus enum values from Prisma schema
 const VALID_USER_STATUSES = ['INVITED', 'ACTIVE', 'SUSPENDED', 'INACTIVE', 'DELETED'];
+
+// Allowed sort fields (BLOCKER-4 fix)
+const ALLOWED_SORT_FIELDS = ['createdAt', 'name', 'email', 'status', 'lastLoginAt'];
 
 // UUID validation regex
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,9 +28,18 @@ export async function listUsers(query) {
     throw new Error('Valid companyId is required');
   }
 
-  // Parse and validate pagination
-  const page = Math.max(1, parseInt(query.page) || 1);
+  // Parse and validate pagination with upper bounds (BLOCKER-7 fix)
+  const page = Math.min(10000, Math.max(1, parseInt(query.page) || 1));
   const limit = Math.min(100, Math.max(1, parseInt(query.limit) || 10));
+
+  // Parse and validate sortBy against allowlist (BLOCKER-4 fix)
+  let sortBy = query.sortBy ? String(query.sortBy).trim() : 'createdAt';
+  if (!ALLOWED_SORT_FIELDS.includes(sortBy)) {
+    sortBy = 'createdAt'; // Default to safe value
+  }
+
+  // Parse sortOrder
+  const sortOrder = query.sortOrder === 'asc' ? 'asc' : 'desc';
 
   // Parse and validate status filter
   let status = null;
@@ -55,6 +66,8 @@ export async function listUsers(query) {
     role,
     status,
     search,
+    sortBy,
+    sortOrder,
   });
 
   // Calculate pagination metadata
@@ -135,10 +148,10 @@ export async function updateUserStatus(adminId, userId, companyId, status, conte
     throw error;
   }
 
-  // Create audit log (using PlatformAuditLog since admin is acting)
-  await createAuditLog({
-    adminId,
+  // Create audit log (BLOCKER-1 & BLOCKER-5 fix: use tenant AuditLog with actorUserId)
+  await usersRepository.createTenantAuditLog({
     companyId,
+    actorUserId: adminId,
     action: 'USER_STATUS_CHANGED',
     entityType: 'User',
     entityId: userId,
@@ -194,10 +207,10 @@ export async function forcePasswordReset(adminId, userId, companyId, context) {
   // Set mustChangePassword flag
   await usersRepository.setMustChangePassword(userId, companyId);
 
-  // Create audit log
-  await createAuditLog({
-    adminId,
+  // Create audit log (BLOCKER-1 & BLOCKER-5 fix: use tenant AuditLog with actorUserId)
+  await usersRepository.createTenantAuditLog({
     companyId,
+    actorUserId: adminId,
     action: 'PASSWORD_RESET_FORCED',
     entityType: 'User',
     entityId: userId,
@@ -274,10 +287,10 @@ export async function revokeUserSession(adminId, userId, companyId, sessionId, c
     throw error;
   }
 
-  // Create audit log
-  await createAuditLog({
-    adminId,
+  // Create audit log (BLOCKER-1 & BLOCKER-5 fix: use tenant AuditLog with actorUserId)
+  await usersRepository.createTenantAuditLog({
     companyId,
+    actorUserId: adminId,
     action: 'USER_SESSION_REVOKED',
     entityType: 'UserSession',
     entityId: sessionId,
@@ -311,20 +324,20 @@ export async function revokeAllUserSessions(adminId, userId, companyId, context)
     throw new Error('Invalid company ID format');
   }
 
-  // Revoke all sessions
+  // Revoke all sessions (BLOCKER-6 fix: returns null if user not found, count if exists)
   const count = await usersRepository.revokeAllUserSessions(userId, companyId);
 
-  if (count === 0) {
-    const error = new Error('User not found or no active sessions');
+  if (count === null) {
+    const error = new Error('User not found');
     error.statusCode = 404;
     error.code = 'USER_NOT_FOUND';
     throw error;
   }
 
-  // Create audit log
-  await createAuditLog({
-    adminId,
+  // Create audit log (BLOCKER-1 & BLOCKER-5 fix: use tenant AuditLog with actorUserId)
+  await usersRepository.createTenantAuditLog({
     companyId,
+    actorUserId: adminId,
     action: 'USER_SESSION_REVOKED',
     entityType: 'User',
     entityId: userId,
@@ -360,8 +373,8 @@ export async function getUserActivity(userId, companyId, query) {
     throw new Error('Invalid company ID format');
   }
 
-  // Parse and validate pagination
-  const page = Math.max(1, parseInt(query.page) || 1);
+  // Parse and validate pagination with upper bounds (BLOCKER-7 fix)
+  const page = Math.min(10000, Math.max(1, parseInt(query.page) || 1));
   const limit = Math.min(100, Math.max(1, parseInt(query.limit) || 10));
 
   // Parse action type filter
