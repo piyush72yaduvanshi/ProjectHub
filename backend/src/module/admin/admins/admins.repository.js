@@ -254,6 +254,142 @@ export const updateAdminRole = async (adminId, role) => {
 };
 
 /**
+ * Update admin status with transaction to prevent race conditions
+ * @param {string} adminId - Admin UUID
+ * @param {boolean} isActive - New status
+ * @returns {Promise<object>} Updated admin with old and new status
+ */
+export const updateAdminStatusWithTransaction = async (adminId, isActive) => {
+  return await prisma.$transaction(async (tx) => {
+    // Get current admin to check role and status
+    const currentAdmin = await tx.platformAdmin.findUnique({
+      where: { id: adminId },
+      select: { 
+        id: true,
+        role: true,
+        isActive: true,
+      },
+    });
+
+    if (!currentAdmin) {
+      const err = new Error('Admin not found');
+      err.code = 'ADMIN_NOT_FOUND';
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const oldStatus = currentAdmin.isActive;
+
+    // Check last SUPER_ADMIN protection within transaction when deactivating
+    if (currentAdmin.role === 'SUPER_ADMIN' && !isActive && currentAdmin.isActive) {
+      const activeSuperAdminCount = await tx.platformAdmin.count({
+        where: {
+          role: 'SUPER_ADMIN',
+          isActive: true,
+        },
+      });
+
+      if (activeSuperAdminCount <= 1) {
+        const err = new Error('Cannot deactivate the last active SUPER_ADMIN');
+        err.code = 'LAST_SUPER_ADMIN_PROTECTION';
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+
+    // Perform the update
+    const updatedAdmin = await tx.platformAdmin.update({
+      where: { id: adminId },
+      data: { isActive },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        isActive: true,
+        lastLoginAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    return {
+      ...updatedAdmin,
+      oldStatus,
+      newStatus: isActive,
+    };
+  });
+};
+
+/**
+ * Update admin role with transaction to prevent race conditions
+ * @param {string} adminId - Admin UUID
+ * @param {string} newRole - New role
+ * @returns {Promise<object>} Updated admin with old and new role
+ */
+export const updateAdminRoleWithTransaction = async (adminId, newRole) => {
+  return await prisma.$transaction(async (tx) => {
+    // Get current admin to check role
+    const currentAdmin = await tx.platformAdmin.findUnique({
+      where: { id: adminId },
+      select: { 
+        id: true,
+        role: true,
+        isActive: true,
+      },
+    });
+
+    if (!currentAdmin) {
+      const err = new Error('Admin not found');
+      err.code = 'ADMIN_NOT_FOUND';
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const oldRole = currentAdmin.role;
+
+    // Check last SUPER_ADMIN protection within transaction
+    if (oldRole === 'SUPER_ADMIN' && newRole !== 'SUPER_ADMIN') {
+      const activeSuperAdminCount = await tx.platformAdmin.count({
+        where: {
+          role: 'SUPER_ADMIN',
+          isActive: true,
+        },
+      });
+
+      if (activeSuperAdminCount <= 1) {
+        const err = new Error('Cannot demote the last active SUPER_ADMIN');
+        err.code = 'LAST_SUPER_ADMIN_PROTECTION';
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+
+    // Perform the update
+    const updatedAdmin = await tx.platformAdmin.update({
+      where: { id: adminId },
+      data: { role: newRole },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        isActive: true,
+        lastLoginAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    return {
+      ...updatedAdmin,
+      oldRole,
+      newRole,
+    };
+  });
+};
+
+/**
  * Count active SUPER_ADMINs
  * @returns {Promise<number>} Count of active SUPER_ADMINs
  */

@@ -1,11 +1,11 @@
 import { hashPassword } from '../../../utils/password.js';
-import { createAuditLog, revokeAllAdminSessions } from '../auth/auth.repository.js';
+import { createAuditLog, revokeAllAdminSessions, findAdminById } from '../auth/auth.repository.js';
 import {
   findAllAdmins,
   createAdmin as createAdminRepo,
   updateAdminById,
-  updateAdminStatus as updateAdminStatusRepo,
-  updateAdminRole as updateAdminRoleRepo,
+  updateAdminStatusWithTransaction,
+  updateAdminRoleWithTransaction,
   countActiveSuperAdmins,
 } from './admins.repository.js';
 import {
@@ -108,7 +108,14 @@ export const updateAdmin = async (adminId, data, requesterId, context = {}) => {
   }
 
   // Get current admin data for audit log
-  const oldAdmin = await updateAdminById(adminId, {});
+  const oldAdmin = await findAdminById(adminId);
+
+  if (!oldAdmin) {
+    const error = new Error('Admin not found');
+    error.code = 'ADMIN_NOT_FOUND';
+    error.statusCode = 404;
+    throw error;
+  }
 
   // Update admin
   const updatedAdmin = await updateAdminById(adminId, validated);
@@ -164,8 +171,8 @@ export const updateAdminStatus = async (adminId, data, requesterId, context = {}
     throw error;
   }
 
-  // Update status
-  const result = await updateAdminStatusRepo(adminId, validated.isActive);
+  // Execute status change with transaction (includes last SUPER_ADMIN protection)
+  const result = await updateAdminStatusWithTransaction(adminId, validated.isActive);
 
   // If deactivating, revoke all sessions
   if (!validated.isActive) {
@@ -212,22 +219,8 @@ export const updateAdminRole = async (adminId, data, requesterId, context = {}) 
     throw error;
   }
 
-  // Get current admin to check their current role BEFORE making changes
-  const currentAdmin = await updateAdminById(adminId, {});
-
-  // Check last SUPER_ADMIN protection BEFORE making the change
-  if (currentAdmin.role === 'SUPER_ADMIN' && validated.role !== 'SUPER_ADMIN') {
-    const activeSuperAdminCount = await countActiveSuperAdmins();
-    if (activeSuperAdminCount <= 1) {
-      const error = new Error('Cannot demote the last active SUPER_ADMIN');
-      error.code = 'LAST_SUPER_ADMIN_PROTECTION';
-      error.statusCode = 400;
-      throw error;
-    }
-  }
-
-  // NOW proceed with the role change
-  const result = await updateAdminRoleRepo(adminId, validated.role);
+  // Execute role change with transaction (includes last SUPER_ADMIN protection)
+  const result = await updateAdminRoleWithTransaction(adminId, validated.role);
 
   // Create audit log
   await createAuditLog({
