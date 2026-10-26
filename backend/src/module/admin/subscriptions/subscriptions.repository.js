@@ -223,34 +223,48 @@ export async function createSubscription(subscriptionData, eventData) {
 }
 
 /**
- * Update subscription by ID
+ * Update subscription by ID with event in transaction
  * @param {string} subscriptionId - Subscription UUID
  * @param {Object} data - Update data
+ * @param {Object} eventData - Event data
  * @returns {Promise<Object>}
  */
-export async function updateSubscriptionById(subscriptionId, data) {
-  return await prisma.subscription.update({
-    where: { id: subscriptionId },
-    data,
-    include: {
-      company: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
+export async function updateSubscriptionById(subscriptionId, data, eventData) {
+  return await prisma.$transaction(async (tx) => {
+    // Update subscription
+    const subscription = await tx.subscription.update({
+      where: { id: subscriptionId },
+      data,
+      include: {
+        company: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+        plan: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            priceMonthly: true,
+            priceYearly: true,
+            currency: true,
+          },
         },
       },
-      plan: {
-        select: {
-          id: true,
-          name: true,
-          code: true,
-          priceMonthly: true,
-          priceYearly: true,
-          currency: true,
-        },
+    });
+
+    // Create event
+    await tx.subscriptionEvent.create({
+      data: {
+        ...eventData,
+        subscriptionId: subscription.id,
       },
-    },
+    });
+
+    return subscription;
   });
 }
 

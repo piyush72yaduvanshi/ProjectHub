@@ -226,9 +226,9 @@ export async function createSubscription(adminId, data, context) {
 
   // Calculate billing period end
   if (validatedData.billingInterval === 'MONTHLY') {
-    currentPeriodEnd.setMonth(currentPeriodEnd.getMonth() + 1);
+    currentPeriodEnd.setDate(currentPeriodEnd.getDate() + 30);
   } else if (validatedData.billingInterval === 'ANNUAL') {
-    currentPeriodEnd.setFullYear(currentPeriodEnd.getFullYear() + 1);
+    currentPeriodEnd.setDate(currentPeriodEnd.getDate() + 365);
   }
 
   // Prepare subscription data
@@ -307,14 +307,25 @@ export async function updateSubscription(adminId, subscriptionId, data, context)
 
   // Prepare update data (only include provided fields)
   const updateData = {};
+  const changedFields = {};
   Object.keys(validatedData).forEach((key) => {
     if (validatedData[key] !== undefined) {
       updateData[key] = validatedData[key];
+      changedFields[key] = validatedData[key];
     }
   });
 
+  // Prepare event data
+  const eventData = {
+    eventType: 'UPDATED',
+    metadata: {
+      updatedFields: Object.keys(changedFields),
+      changes: changedFields,
+    },
+  };
+
   // Update subscription
-  const subscription = await subscriptionsRepository.updateSubscriptionById(subscriptionId, updateData);
+  const subscription = await subscriptionsRepository.updateSubscriptionById(subscriptionId, updateData, eventData);
 
   // Create audit log
   await createAuditLog({
@@ -374,6 +385,13 @@ export async function changeSubscriptionPlan(adminId, subscriptionId, newPlanId,
 
   // Get old plan for comparison
   const oldPlan = await subscriptionsRepository.findPlanById(existing.planId);
+  
+  if (!oldPlan) {
+    const error = new Error('Current plan not found');
+    error.statusCode = 404;
+    error.code = 'CURRENT_PLAN_NOT_FOUND';
+    throw error;
+  }
 
   // Determine event type (UPGRADED or DOWNGRADED)
   let eventType = 'UPGRADED';
@@ -536,9 +554,9 @@ export async function renewSubscription(adminId, subscriptionId, context) {
   const newPeriodEnd = new Date(existing.currentPeriodEnd);
 
   if (existing.billingInterval === 'MONTHLY') {
-    newPeriodEnd.setMonth(newPeriodEnd.getMonth() + 1);
+    newPeriodEnd.setDate(newPeriodEnd.getDate() + 30);
   } else if (existing.billingInterval === 'ANNUAL') {
-    newPeriodEnd.setFullYear(newPeriodEnd.getFullYear() + 1);
+    newPeriodEnd.setDate(newPeriodEnd.getDate() + 365);
   }
 
   // Prepare renewal data
