@@ -1,0 +1,691 @@
+/**
+ * Company Routes
+ * Routes for admin company management
+ */
+
+import * as companyController from './company.controller.js';
+
+export default async function companyRoutes(fastify, options) {
+  /**
+   * GET /api/v1/admin/companies
+   * List companies with pagination, search, filter, and sorting
+   * Requires Platform Admin authentication
+   */
+  fastify.get('/', {
+    preHandler: [fastify.requireAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'List companies',
+      description: 'Get paginated list of companies with search, filter, and sorting capabilities',
+      querystring: {
+        type: 'object',
+        properties: {
+          page: {
+            type: 'integer',
+            minimum: 1,
+            default: 1,
+            description: 'Page number',
+          },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 100,
+            default: 10,
+            description: 'Items per page',
+          },
+          search: {
+            type: 'string',
+            description: 'Search by name, email, or slug',
+          },
+          status: {
+            type: 'string',
+            enum: ['PENDING', 'ACTIVE', 'SUSPENDED', 'TRIAL', 'ARCHIVED', 'CANCELLED'],
+            description: 'Filter by company status',
+          },
+          sortBy: {
+            type: 'string',
+            enum: ['createdAt', 'updatedAt', 'name', 'status'],
+            default: 'createdAt',
+            description: 'Sort by field',
+          },
+          sortOrder: {
+            type: 'string',
+            enum: ['asc', 'desc'],
+            default: 'desc',
+            description: 'Sort order',
+          },
+        },
+      },
+      response: {
+        200: {
+          description: 'Companies retrieved successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Companies retrieved successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                companies: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      id: { type: 'string' },
+                      name: { type: 'string' },
+                      slug: { type: 'string' },
+                      email: { type: 'string' },
+                      phone: { type: 'string' },
+                      website: { type: 'string' },
+                      status: { type: 'string' },
+                      onboardingCompleted: { type: 'boolean' },
+                      createdAt: { type: 'string', format: 'date-time' },
+                      updatedAt: { type: 'string', format: 'date-time' },
+                    },
+                  },
+                },
+                pagination: {
+                  type: 'object',
+                  properties: {
+                    page: { type: 'integer' },
+                    limit: { type: 'integer' },
+                    total: { type: 'integer' },
+                    totalPages: { type: 'integer' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        400: {
+          description: 'Bad Request - Invalid parameters',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INVALID_STATUS' },
+            message: { type: 'string' },
+          },
+        },
+        401: {
+          description: 'Unauthorized - Invalid or missing admin token',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'UNAUTHORIZED' },
+            message: { type: 'string' },
+          },
+        },
+        500: {
+          description: 'Internal server error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INTERNAL_SERVER_ERROR' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, companyController.listCompaniesHandler);
+
+  /**
+   * GET /api/v1/admin/companies/:companyId
+   * Get company details by ID
+   * Requires Platform Admin authentication
+   */
+  fastify.get('/:companyId', {
+    preHandler: [fastify.requireAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'Get company details',
+      description: 'Get detailed information about a specific company',
+      params: {
+        type: 'object',
+        required: ['companyId'],
+        properties: {
+          companyId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'Company ID',
+          },
+        },
+      },
+      response: {
+        200: {
+          description: 'Company details retrieved successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company details retrieved successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                company: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    name: { type: 'string' },
+                    slug: { type: 'string' },
+                    legalName: { type: 'string' },
+                    email: { type: 'string' },
+                    phone: { type: 'string' },
+                    website: { type: 'string' },
+                    address: { type: 'string' },
+                    city: { type: 'string' },
+                    state: { type: 'string' },
+                    country: { type: 'string' },
+                    pincode: { type: 'string' },
+                    status: { type: 'string' },
+                    timezone: { type: 'string' },
+                    currency: { type: 'string' },
+                    logoUrl: { type: 'string' },
+                    onboardingCompleted: { type: 'boolean' },
+                    createdAt: { type: 'string', format: 'date-time' },
+                    updatedAt: { type: 'string', format: 'date-time' },
+                    summary: {
+                      type: 'object',
+                      properties: {
+                        totalUsers: { type: 'integer' },
+                        totalProjects: { type: 'integer' },
+                        totalSubscriptions: { type: 'integer' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        400: {
+          description: 'Bad Request - Invalid company ID format',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INVALID_COMPANY_ID' },
+            message: { type: 'string', example: 'Invalid company ID format' },
+          },
+        },
+        404: {
+          description: 'Not Found - Company does not exist',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'COMPANY_NOT_FOUND' },
+            message: { type: 'string', example: 'Company not found' },
+          },
+        },
+        401: {
+          description: 'Unauthorized - Invalid or missing admin token',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'UNAUTHORIZED' },
+            message: { type: 'string' },
+          },
+        },
+        500: {
+          description: 'Internal server error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INTERNAL_SERVER_ERROR' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, companyController.getCompanyDetailsHandler);
+
+  /**
+   * POST /api/v1/admin/companies
+   * Create a new company
+   * Requires Platform Admin authentication
+   */
+  fastify.post('/', {
+    preHandler: [fastify.requireAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'Create company',
+      description: 'Create a new company with pending status',
+      body: {
+        type: 'object',
+        required: ['name', 'email', 'phone'],
+        properties: {
+          name: { type: 'string', minLength: 2, maxLength: 100, description: 'Company name' },
+          legalName: { type: 'string', minLength: 2, maxLength: 200, description: 'Legal name' },
+          email: { type: 'string', format: 'email', description: 'Company email' },
+          phone: { type: 'string', minLength: 10, description: 'Phone number' },
+          website: { type: 'string', format: 'uri', description: 'Website URL' },
+          address: { type: 'string', maxLength: 500, description: 'Street address' },
+          city: { type: 'string', maxLength: 100, description: 'City' },
+          state: { type: 'string', maxLength: 100, description: 'State' },
+          country: { type: 'string', maxLength: 100, description: 'Country' },
+          pincode: { type: 'string', maxLength: 20, description: 'Postal code' },
+          timezone: { type: 'string', default: 'Asia/Kolkata', description: 'Timezone' },
+          currency: { type: 'string', default: 'INR', description: 'Currency code' },
+        },
+      },
+      response: {
+        201: {
+          description: 'Company created successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company created successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                company: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    name: { type: 'string' },
+                    slug: { type: 'string' },
+                    email: { type: 'string' },
+                    status: { type: 'string', example: 'PENDING' },
+                    createdAt: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        400: {
+          description: 'Bad Request - Validation error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'VALIDATION_ERROR' },
+            message: { type: 'string' },
+          },
+        },
+        409: {
+          description: 'Conflict - Duplicate entry',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'DUPLICATE_ENTRY' },
+            message: { type: 'string' },
+          },
+        },
+        401: {
+          description: 'Unauthorized',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'UNAUTHORIZED' },
+            message: { type: 'string' },
+          },
+        },
+        500: {
+          description: 'Internal server error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INTERNAL_SERVER_ERROR' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, companyController.createCompanyHandler);
+
+  /**
+   * PATCH /api/v1/admin/companies/:companyId
+   * Update company details
+   * Requires Platform Admin authentication
+   */
+  fastify.patch('/:companyId', {
+    preHandler: [fastify.requireAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'Update company',
+      description: 'Update company details (excluding status)',
+      params: {
+        type: 'object',
+        required: ['companyId'],
+        properties: {
+          companyId: { type: 'string', format: 'uuid', description: 'Company ID' },
+        },
+      },
+      body: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', minLength: 2, maxLength: 100 },
+          legalName: { type: 'string', minLength: 2, maxLength: 200 },
+          email: { type: 'string', format: 'email' },
+          phone: { type: 'string', minLength: 10 },
+          website: { type: 'string', format: 'uri' },
+          address: { type: 'string', maxLength: 500 },
+          city: { type: 'string', maxLength: 100 },
+          state: { type: 'string', maxLength: 100 },
+          country: { type: 'string', maxLength: 100 },
+          pincode: { type: 'string', maxLength: 20 },
+          timezone: { type: 'string' },
+          currency: { type: 'string' },
+        },
+      },
+      response: {
+        200: {
+          description: 'Company updated successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company updated successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                company: { type: 'object' },
+              },
+            },
+          },
+        },
+        400: {
+          description: 'Bad Request',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        404: {
+          description: 'Company not found',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'COMPANY_NOT_FOUND' },
+            message: { type: 'string' },
+          },
+        },
+        401: { description: 'Unauthorized', type: 'object' },
+        500: { description: 'Internal server error', type: 'object' },
+      },
+    },
+  }, companyController.updateCompanyHandler);
+
+  /**
+   * PATCH /api/v1/admin/companies/:companyId/status
+   * Change company status
+   * Requires Platform Admin authentication
+   */
+  fastify.patch('/:companyId/status', {
+    preHandler: [fastify.requireAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'Change company status',
+      description: 'Change company status with validation of allowed transitions',
+      params: {
+        type: 'object',
+        required: ['companyId'],
+        properties: {
+          companyId: { type: 'string', format: 'uuid', description: 'Company ID' },
+        },
+      },
+      body: {
+        type: 'object',
+        required: ['status'],
+        properties: {
+          status: {
+            type: 'string',
+            enum: ['PENDING', 'ACTIVE', 'SUSPENDED', 'TRIAL', 'ARCHIVED', 'CANCELLED'],
+            description: 'New status',
+          },
+        },
+      },
+      response: {
+        200: {
+          description: 'Status changed successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company status changed successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                company: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    status: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        400: {
+          description: 'Bad Request - Invalid transition',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INVALID_STATUS_TRANSITION' },
+            message: { type: 'string' },
+          },
+        },
+        404: { description: 'Company not found', type: 'object' },
+        401: { description: 'Unauthorized', type: 'object' },
+        500: { description: 'Internal server error', type: 'object' },
+      },
+    },
+  }, companyController.changeCompanyStatusHandler);
+
+  /**
+   * GET /api/v1/admin/companies/:companyId/users
+   * List company users
+   * Requires Platform Admin authentication
+   */
+  fastify.get('/:companyId/users', {
+    preHandler: [fastify.requireAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'List company users',
+      description: 'Get paginated list of users belonging to a company',
+      params: {
+        type: 'object',
+        required: ['companyId'],
+        properties: {
+          companyId: { type: 'string', format: 'uuid', description: 'Company ID' },
+        },
+      },
+      querystring: {
+        type: 'object',
+        properties: {
+          page: { type: 'integer', minimum: 1, default: 1, description: 'Page number' },
+          limit: { type: 'integer', minimum: 1, maximum: 100, default: 10, description: 'Items per page' },
+        },
+      },
+      response: {
+        200: {
+          description: 'Users retrieved successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company users retrieved successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                users: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      id: { type: 'string' },
+                      name: { type: 'string' },
+                      email: { type: 'string' },
+                      status: { type: 'string' },
+                      scope: { type: 'string' },
+                      createdAt: { type: 'string', format: 'date-time' },
+                    },
+                  },
+                },
+                pagination: {
+                  type: 'object',
+                  properties: {
+                    page: { type: 'integer' },
+                    limit: { type: 'integer' },
+                    total: { type: 'integer' },
+                    totalPages: { type: 'integer' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        400: { description: 'Bad Request', type: 'object' },
+        404: { description: 'Company not found', type: 'object' },
+        401: { description: 'Unauthorized', type: 'object' },
+        500: { description: 'Internal server error', type: 'object' },
+      },
+    },
+  }, companyController.listCompanyUsersHandler);
+
+  /**
+   * GET /api/v1/admin/companies/:companyId/projects
+   * List company projects
+   * Requires Platform Admin authentication
+   */
+  fastify.get('/:companyId/projects', {
+    preHandler: [fastify.requireAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'List company projects',
+      description: 'Get paginated list of projects belonging to a company',
+      params: {
+        type: 'object',
+        required: ['companyId'],
+        properties: {
+          companyId: { type: 'string', format: 'uuid', description: 'Company ID' },
+        },
+      },
+      querystring: {
+        type: 'object',
+        properties: {
+          page: { type: 'integer', minimum: 1, default: 1, description: 'Page number' },
+          limit: { type: 'integer', minimum: 1, maximum: 100, default: 10, description: 'Items per page' },
+        },
+      },
+      response: {
+        200: {
+          description: 'Projects retrieved successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company projects retrieved successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                projects: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      id: { type: 'string' },
+                      name: { type: 'string' },
+                      slug: { type: 'string' },
+                      status: { type: 'string' },
+                      stage: { type: 'string' },
+                      createdAt: { type: 'string', format: 'date-time' },
+                    },
+                  },
+                },
+                pagination: {
+                  type: 'object',
+                  properties: {
+                    page: { type: 'integer' },
+                    limit: { type: 'integer' },
+                    total: { type: 'integer' },
+                    totalPages: { type: 'integer' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        400: { description: 'Bad Request', type: 'object' },
+        404: { description: 'Company not found', type: 'object' },
+        401: { description: 'Unauthorized', type: 'object' },
+        500: { description: 'Internal server error', type: 'object' },
+      },
+    },
+  }, companyController.listCompanyProjectsHandler);
+
+  /**
+   * GET /api/v1/admin/companies/:companyId/activity
+   * Get company activity logs
+   * Requires Platform Admin authentication
+   */
+  fastify.get('/:companyId/activity', {
+    preHandler: [fastify.requireAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'Get company activity',
+      description: 'Get paginated audit logs for a company',
+      params: {
+        type: 'object',
+        required: ['companyId'],
+        properties: {
+          companyId: { type: 'string', format: 'uuid', description: 'Company ID' },
+        },
+      },
+      querystring: {
+        type: 'object',
+        properties: {
+          page: { type: 'integer', minimum: 1, default: 1, description: 'Page number' },
+          limit: { type: 'integer', minimum: 1, maximum: 100, default: 10, description: 'Items per page' },
+        },
+      },
+      response: {
+        200: {
+          description: 'Activity logs retrieved successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company activity retrieved successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                logs: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      id: { type: 'string' },
+                      action: { type: 'string' },
+                      entityType: { type: 'string' },
+                      entityId: { type: 'string' },
+                      oldValues: { type: 'object' },
+                      newValues: { type: 'object' },
+                      createdAt: { type: 'string', format: 'date-time' },
+                      admin: {
+                        type: 'object',
+                        properties: {
+                          id: { type: 'string' },
+                          name: { type: 'string' },
+                          email: { type: 'string' },
+                        },
+                      },
+                    },
+                  },
+                },
+                pagination: {
+                  type: 'object',
+                  properties: {
+                    page: { type: 'integer' },
+                    limit: { type: 'integer' },
+                    total: { type: 'integer' },
+                    totalPages: { type: 'integer' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        400: { description: 'Bad Request', type: 'object' },
+        404: { description: 'Company not found', type: 'object' },
+        401: { description: 'Unauthorized', type: 'object' },
+        500: { description: 'Internal server error', type: 'object' },
+      },
+    },
+  }, companyController.getCompanyActivityHandler);
+}
