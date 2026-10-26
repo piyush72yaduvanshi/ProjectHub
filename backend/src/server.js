@@ -21,6 +21,7 @@ import adminCompanyRoutes from './module/admin/company/company.routes.js';
 import adminAdminsRoutes from './module/admin/admins/admins.routes.js';
 import adminUsersRoutes from './module/admin/users/users.routes.js';
 import adminPlansRoutes from './module/admin/plans/plans.routes.js';
+import adminSubscriptionsRoutes from './module/admin/subscriptions/subscriptions.routes.js';
 
 // ─── Fastify Instance with Pino Logger ──────────────────────────────────────
 const fastify = Fastify({
@@ -60,6 +61,7 @@ await fastify.register(adminCompanyRoutes, { prefix: '/api/v1/admin/companies' }
 await fastify.register(adminAdminsRoutes, { prefix: '/api/v1/admin/admins' });
 await fastify.register(adminUsersRoutes, { prefix: '/api/v1/admin/users' });
 await fastify.register(adminPlansRoutes, { prefix: '/api/v1/admin/plans' });
+await fastify.register(adminSubscriptionsRoutes, { prefix: '/api/v1/admin/subscriptions' });
 
 // ─── Startup Hook: Connect Infrastructure ───────────────────────────────────
 fastify.addHook('onReady', async () => {

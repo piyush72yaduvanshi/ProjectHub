@@ -430,3 +430,54 @@ export const updatePlanLimitSchema = z.object({
   resetPeriod: z.string().max(50, 'Reset period must not exceed 50 characters').optional(),
 });
 
+/**
+ * Create subscription validation schema
+ */
+export const createSubscriptionSchema = z.object({
+  companyId: z
+    .string({ required_error: 'Company ID is required' })
+    .uuid('Invalid company ID format'),
+  planId: z
+    .string({ required_error: 'Plan ID is required' })
+    .uuid('Invalid plan ID format'),
+  billingInterval: z.enum(['MONTHLY', 'ANNUAL'], {
+    required_error: 'Billing interval is required',
+    invalid_type_error: 'Invalid billing interval',
+  }),
+  provider: z.string().max(50, 'Provider must not exceed 50 characters').optional(),
+  providerCustomerId: z.string().max(255, 'Provider customer ID must not exceed 255 characters').optional(),
+  providerSubscriptionId: z.string().max(255, 'Provider subscription ID must not exceed 255 characters').optional(),
+});
+
+/**
+ * Update subscription validation schema
+ */
+export const updateSubscriptionSchema = z.object({
+  provider: z.string().max(50, 'Provider must not exceed 50 characters').optional(),
+  providerCustomerId: z.string().max(255, 'Provider customer ID must not exceed 255 characters').optional(),
+  providerSubscriptionId: z.string().max(255, 'Provider subscription ID must not exceed 255 characters').optional(),
+  trialStart: z.string().datetime('Invalid date format').transform((val) => new Date(val)).optional(),
+  trialEnd: z.string().datetime('Invalid date format').transform((val) => new Date(val)).optional(),
+  currentPeriodStart: z.string().datetime('Invalid date format').transform((val) => new Date(val)).optional(),
+  currentPeriodEnd: z.string().datetime('Invalid date format').transform((val) => new Date(val)).optional(),
+  cancelAtPeriodEnd: z.boolean().optional(),
+});
+
+/**
+ * Change subscription plan validation schema
+ */
+export const changeSubscriptionPlanSchema = z.object({
+  newPlanId: z
+    .string({ required_error: 'New plan ID is required' })
+    .uuid('Invalid plan ID format'),
+});
+
+/**
+ * Change subscription status validation schema
+ */
+export const changeSubscriptionStatusSchema = z.object({
+  status: z.enum(['TRIALING', 'PAST_DUE', 'PAUSED', 'ACTIVE', 'CANCELLED', 'EXPIRED'], {
+    required_error: 'Status is required',
+    invalid_type_error: 'Invalid status value',
+  }),
+});
