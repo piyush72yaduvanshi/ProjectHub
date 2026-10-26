@@ -114,3 +114,111 @@ export const paginationSchema = z.object({
     .transform((val) => (val ? parseInt(val, 10) : 10))
     .pipe(z.number().int().min(1).max(100)),
 });
+
+/**
+ * Platform Admin Role enum
+ */
+const PlatformAdminRole = z.enum(['SUPER_ADMIN', 'SUPPORT_ADMIN', 'BILLING_ADMIN', 'OPERATIONS_ADMIN']);
+
+/**
+ * Create admin validation schema
+ */
+export const createAdminSchema = z.object({
+  name: z
+    .string({ required_error: 'Name is required' })
+    .min(2, 'Name must be at least 2 characters')
+    .max(100, 'Name must not exceed 100 characters'),
+  email: z
+    .string({ required_error: 'Email is required' })
+    .email('Invalid email format'),
+  password: z
+    .string({ required_error: 'Password is required' })
+    .min(8, 'Password must be at least 8 characters'),
+  role: PlatformAdminRole,
+});
+
+/**
+ * Update admin validation schema
+ */
+export const updateAdminSchema = z.object({
+  name: z
+    .string()
+    .min(2, 'Name must be at least 2 characters')
+    .max(100, 'Name must not exceed 100 characters')
+    .optional(),
+  email: z
+    .string()
+    .email('Invalid email format')
+    .optional(),
+});
+
+/**
+ * Update admin status validation schema
+ */
+export const updateAdminStatusSchema = z.object({
+  isActive: z.boolean({ required_error: 'isActive is required' }),
+});
+
+/**
+ * Update admin role validation schema
+ */
+export const updateAdminRoleSchema = z.object({
+  role: PlatformAdminRole,
+});
+
+/**
+ * Change admin password validation schema
+ */
+export const changeAdminPasswordSchema = z.object({
+  oldPassword: z
+    .string({ required_error: 'Old password is required' })
+    .min(1, 'Old password is required'),
+  newPassword: z
+    .string({ required_error: 'New password is required' })
+    .min(8, 'New password must be at least 8 characters'),
+  confirmPassword: z
+    .string({ required_error: 'Confirm password is required' }),
+}).refine((data) => data.newPassword === data.confirmPassword, {
+  message: 'Passwords do not match',
+  path: ['confirmPassword'],
+});
+
+/**
+ * List admins query validation schema
+ */
+export const listAdminsQuerySchema = z.object({
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 10))
+    .pipe(z.number().int().min(1).max(100)),
+  role: PlatformAdminRole.optional(),
+  search: z.string().optional(),
+  status: z
+    .string()
+    .optional()
+    .transform((val) => {
+      if (val === 'true') return true;
+      if (val === 'false') return false;
+      return undefined;
+    })
+    .pipe(z.boolean().optional()),
+  sortBy: z
+    .enum(['createdAt', 'name', 'email', 'role'])
+    .optional()
+    .default('createdAt'),
+  sortOrder: z
+    .enum(['asc', 'desc'])
+    .optional()
+    .default('desc'),
+});
+
+/**
+ * UUID validation schema
+ */
+export const uuidSchema = z.string().uuid('Invalid UUID format');

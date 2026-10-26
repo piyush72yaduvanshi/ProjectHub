@@ -11,9 +11,14 @@ import corsPlugin from './plugins/cors.js';
 import sensiblePlugin from './plugins/sensible.js';
 import swaggerPlugin from './plugins/swagger.js';
 import authPlugin from './plugins/auth.js';
+import adminAuthPlugin from './plugins/adminAuth.js';
 
 // Routes
 import healthRoutes from './routes/health.js';
+import adminAuthRoutes from './module/admin/auth/auth.routes.js';
+import adminDashboardRoutes from './module/admin/dashboard/dashboard.routes.js';
+import adminCompanyRoutes from './module/admin/company/company.routes.js';
+import adminAdminsRoutes from './module/admin/admins/admins.routes.js';
 
 // ─── Fastify Instance with Pino Logger ──────────────────────────────────────
 const fastify = Fastify({
@@ -41,9 +46,16 @@ await fastify.register(corsPlugin);
 await fastify.register(sensiblePlugin);
 await fastify.register(swaggerPlugin);
 await fastify.register(authPlugin);
+await fastify.register(adminAuthPlugin);
 
 // ─── Register Base Routes ───────────────────────────────────────────────────
 await fastify.register(healthRoutes, { prefix: '/api/v1' });
+
+// ─── Register Admin Routes ──────────────────────────────────────────────────
+await fastify.register(adminAuthRoutes, { prefix: '/api/v1/admin/auth' });
+await fastify.register(adminDashboardRoutes, { prefix: '/api/v1/admin/dashboard' });
+await fastify.register(adminCompanyRoutes, { prefix: '/api/v1/admin/companies' });
+await fastify.register(adminAdminsRoutes, { prefix: '/api/v1/admin/admins' });
 
 // ─── Startup Hook: Connect Infrastructure ───────────────────────────────────
 fastify.addHook('onReady', async () => {
