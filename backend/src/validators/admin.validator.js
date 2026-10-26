@@ -401,7 +401,8 @@ export const createPlanLimitSchema = z.object({
   limitValue: z
     .string({ required_error: 'Limit value is required' })
     .refine((val) => !isNaN(BigInt(val)), 'Limit value must be a valid number')
-    .transform((val) => BigInt(val)),
+    .transform((val) => BigInt(val))
+    .refine((val) => val > 0n, 'Limit value must be positive'),
   resetPeriod: z.string().max(50, 'Reset period must not exceed 50 characters').optional(),
 });
 
@@ -424,6 +425,7 @@ export const updatePlanLimitSchema = z.object({
     .string()
     .refine((val) => !isNaN(BigInt(val)), 'Limit value must be a valid number')
     .transform((val) => BigInt(val))
+    .refine((val) => val > 0n, 'Limit value must be positive')
     .optional(),
   resetPeriod: z.string().max(50, 'Reset period must not exceed 50 characters').optional(),
 });
