@@ -6,6 +6,26 @@
 import { prisma } from '../../../config/prisma.js';
 
 /**
+ * Helper function to create audit log within transaction
+ * @param {Object} tx - Prisma transaction client
+ * @param {Object} auditData - Audit log data
+ */
+async function createAuditLogInTransaction(tx, auditData) {
+  return await tx.auditLog.create({
+    data: {
+      adminId: auditData.adminId,
+      action: auditData.action,
+      entityType: auditData.entityType,
+      entityId: auditData.entityId,
+      oldValues: auditData.oldValues || null,
+      newValues: auditData.newValues || null,
+      ipAddress: auditData.ipAddress || null,
+      userAgent: auditData.userAgent || null,
+    },
+  });
+}
+
+/**
  * Get subscriptions with pagination, search, filter, and sorting
  * @param {Object} options
  * @returns {Promise<Object>}
@@ -179,12 +199,13 @@ export async function findActiveSubscriptionByCompanyId(companyId) {
 }
 
 /**
- * Create subscription with event in transaction
+ * Create subscription with event and audit log in transaction
  * @param {Object} subscriptionData - Subscription data
  * @param {Object} eventData - Event data
+ * @param {Object} auditData - Audit log data
  * @returns {Promise<Object>}
  */
-export async function createSubscription(subscriptionData, eventData) {
+export async function createSubscription(subscriptionData, eventData, auditData) {
   return await prisma.$transaction(async (tx) => {
     // Create subscription
     const subscription = await tx.subscription.create({
@@ -218,18 +239,25 @@ export async function createSubscription(subscriptionData, eventData) {
       },
     });
 
+    // Create audit log
+    await createAuditLogInTransaction(tx, {
+      ...auditData,
+      entityId: subscription.id,
+    });
+
     return subscription;
   });
 }
 
 /**
- * Update subscription by ID with event in transaction
+ * Update subscription by ID with event and audit log in transaction
  * @param {string} subscriptionId - Subscription UUID
  * @param {Object} data - Update data
  * @param {Object} eventData - Event data
+ * @param {Object} auditData - Audit log data
  * @returns {Promise<Object>}
  */
-export async function updateSubscriptionById(subscriptionId, data, eventData) {
+export async function updateSubscriptionById(subscriptionId, data, eventData, auditData) {
   return await prisma.$transaction(async (tx) => {
     // Update subscription
     const subscription = await tx.subscription.update({
@@ -264,18 +292,25 @@ export async function updateSubscriptionById(subscriptionId, data, eventData) {
       },
     });
 
+    // Create audit log
+    await createAuditLogInTransaction(tx, {
+      ...auditData,
+      entityId: subscription.id,
+    });
+
     return subscription;
   });
 }
 
 /**
- * Change subscription plan with event in transaction
+ * Change subscription plan with event and audit log in transaction
  * @param {string} subscriptionId - Subscription UUID
  * @param {string} newPlanId - New plan UUID
  * @param {Object} eventData - Event data
+ * @param {Object} auditData - Audit log data
  * @returns {Promise<Object>}
  */
-export async function changeSubscriptionPlan(subscriptionId, newPlanId, eventData) {
+export async function changeSubscriptionPlan(subscriptionId, newPlanId, eventData, auditData) {
   return await prisma.$transaction(async (tx) => {
     // Update subscription
     const subscription = await tx.subscription.update({
@@ -310,19 +345,26 @@ export async function changeSubscriptionPlan(subscriptionId, newPlanId, eventDat
       },
     });
 
+    // Create audit log
+    await createAuditLogInTransaction(tx, {
+      ...auditData,
+      entityId: subscription.id,
+    });
+
     return subscription;
   });
 }
 
 /**
- * Change subscription status with event in transaction
+ * Change subscription status with event and audit log in transaction
  * @param {string} subscriptionId - Subscription UUID
  * @param {string} newStatus - New status
  * @param {Object} updateData - Additional update data (e.g., cancelledAt)
  * @param {Object} eventData - Event data
+ * @param {Object} auditData - Audit log data
  * @returns {Promise<Object>}
  */
-export async function changeSubscriptionStatus(subscriptionId, newStatus, updateData, eventData) {
+export async function changeSubscriptionStatus(subscriptionId, newStatus, updateData, eventData, auditData) {
   return await prisma.$transaction(async (tx) => {
     // Update subscription
     const subscription = await tx.subscription.update({
@@ -360,18 +402,25 @@ export async function changeSubscriptionStatus(subscriptionId, newStatus, update
       },
     });
 
+    // Create audit log
+    await createAuditLogInTransaction(tx, {
+      ...auditData,
+      entityId: subscription.id,
+    });
+
     return subscription;
   });
 }
 
 /**
- * Renew subscription with event in transaction
+ * Renew subscription with event and audit log in transaction
  * @param {string} subscriptionId - Subscription UUID
  * @param {Object} renewalData - Renewal data (currentPeriodStart, currentPeriodEnd, status)
  * @param {Object} eventData - Event data
+ * @param {Object} auditData - Audit log data
  * @returns {Promise<Object>}
  */
-export async function renewSubscription(subscriptionId, renewalData, eventData) {
+export async function renewSubscription(subscriptionId, renewalData, eventData, auditData) {
   return await prisma.$transaction(async (tx) => {
     // Update subscription
     const subscription = await tx.subscription.update({
@@ -404,6 +453,12 @@ export async function renewSubscription(subscriptionId, renewalData, eventData) 
         ...eventData,
         subscriptionId: subscription.id,
       },
+    });
+
+    // Create audit log
+    await createAuditLogInTransaction(tx, {
+      ...auditData,
+      entityId: subscription.id,
     });
 
     return subscription;

@@ -4,7 +4,6 @@
  */
 
 import * as subscriptionsRepository from './subscriptions.repository.js';
-import { createAuditLog } from '../auth/auth.repository.js';
 import {
   createSubscriptionSchema,
   updateSubscriptionSchema,
@@ -224,11 +223,11 @@ export async function createSubscription(adminId, data, context) {
     eventType = 'TRIAL_STARTED';
   }
 
-  // Calculate billing period end
+  // Calculate billing period end using calendar-based arithmetic
   if (validatedData.billingInterval === 'MONTHLY') {
-    currentPeriodEnd.setDate(currentPeriodEnd.getDate() + 30);
+    currentPeriodEnd.setMonth(currentPeriodEnd.getMonth() + 1);
   } else if (validatedData.billingInterval === 'ANNUAL') {
-    currentPeriodEnd.setDate(currentPeriodEnd.getDate() + 365);
+    currentPeriodEnd.setFullYear(currentPeriodEnd.getFullYear() + 1);
   }
 
   // Prepare subscription data
@@ -257,26 +256,35 @@ export async function createSubscription(adminId, data, context) {
     },
   };
 
-  // Create subscription with event
-  const subscription = await subscriptionsRepository.createSubscription(subscriptionData, eventData);
-
-  // Create audit log
-  await createAuditLog({
+  // Prepare audit log data
+  const auditData = {
     adminId,
     action: 'SUBSCRIPTION_CREATED',
     entityType: 'Subscription',
-    entityId: subscription.id,
     newValues: {
-      companyId: subscription.companyId,
-      planId: subscription.planId,
-      status: subscription.status,
-      billingInterval: subscription.billingInterval,
+      companyId: validatedData.companyId,
+      planId: validatedData.planId,
+      status,
+      billingInterval: validatedData.billingInterval,
     },
     ipAddress: context.ipAddress || null,
     userAgent: context.userAgent || null,
-  });
+  };
 
-  return subscription;
+  // Create subscription with event and audit log in transaction
+  try {
+    const subscription = await subscriptionsRepository.createSubscription(subscriptionData, eventData, auditData);
+    return subscription;
+  } catch (error) {
+    // Handle unique constraint violation for active subscriptions
+    if (error.code === 'P2002' && error.meta?.target?.includes('unique_active_subscription_per_company')) {
+      const conflictError = new Error('Company already has an active subscription');
+      conflictError.statusCode = 409;
+      conflictError.code = 'COMPANY_HAS_ACTIVE_SUBSCRIPTION';
+      throw conflictError;
+    }
+    throw error;
+  }
 }
 
 /**
@@ -324,19 +332,18 @@ export async function updateSubscription(adminId, subscriptionId, data, context)
     },
   };
 
-  // Update subscription
-  const subscription = await subscriptionsRepository.updateSubscriptionById(subscriptionId, updateData, eventData);
-
-  // Create audit log
-  await createAuditLog({
+  // Prepare audit log data
+  const auditData = {
     adminId,
     action: 'SUBSCRIPTION_UPDATED',
     entityType: 'Subscription',
-    entityId: subscription.id,
     newValues: updateData,
     ipAddress: context.ipAddress || null,
     userAgent: context.userAgent || null,
-  });
+  };
+
+  // Update subscription with event and audit log in transaction
+  const subscription = await subscriptionsRepository.updateSubscriptionById(subscriptionId, updateData, eventData, auditData);
 
   return subscription;
 }
@@ -417,20 +424,19 @@ export async function changeSubscriptionPlan(adminId, subscriptionId, newPlanId,
     },
   };
 
-  // Change plan
-  const subscription = await subscriptionsRepository.changeSubscriptionPlan(subscriptionId, newPlanId, eventData);
-
-  // Create audit log
-  await createAuditLog({
+  // Prepare audit log data
+  const auditData = {
     adminId,
     action: 'SUBSCRIPTION_PLAN_CHANGED',
     entityType: 'Subscription',
-    entityId: subscription.id,
     oldValues: { planId: existing.planId },
     newValues: { planId: newPlanId },
     ipAddress: context.ipAddress || null,
     userAgent: context.userAgent || null,
-  });
+  };
+
+  // Change plan with event and audit log in transaction
+  const subscription = await subscriptionsRepository.changeSubscriptionPlan(subscriptionId, newPlanId, eventData, auditData);
 
   return subscription;
 }
@@ -493,25 +499,25 @@ export async function changeSubscriptionStatus(adminId, subscriptionId, status, 
     },
   };
 
-  // Change status
-  const subscription = await subscriptionsRepository.changeSubscriptionStatus(
-    subscriptionId,
-    validatedStatus,
-    updateData,
-    eventData
-  );
-
-  // Create audit log
-  await createAuditLog({
+  // Prepare audit log data
+  const auditData = {
     adminId,
     action: 'SUBSCRIPTION_STATUS_CHANGED',
     entityType: 'Subscription',
-    entityId: subscription.id,
     oldValues: { status: existing.status },
     newValues: { status: validatedStatus },
     ipAddress: context.ipAddress || null,
     userAgent: context.userAgent || null,
-  });
+  };
+
+  // Change status with event and audit log in transaction
+  const subscription = await subscriptionsRepository.changeSubscriptionStatus(
+    subscriptionId,
+    validatedStatus,
+    updateData,
+    eventData,
+    auditData
+  );
 
   return subscription;
 }
@@ -546,7 +552,7 @@ export async function renewSubscription(adminId, subscriptionId, context) {
     throw error;
   }
 
-  // Calculate new period
+  // Calculate new period using calendar-based arithmetic
   const oldPeriodStart = existing.currentPeriodStart;
   const oldPeriodEnd = existing.currentPeriodEnd;
   
@@ -554,9 +560,9 @@ export async function renewSubscription(adminId, subscriptionId, context) {
   const newPeriodEnd = new Date(existing.currentPeriodEnd);
 
   if (existing.billingInterval === 'MONTHLY') {
-    newPeriodEnd.setDate(newPeriodEnd.getDate() + 30);
+    newPeriodEnd.setMonth(newPeriodEnd.getMonth() + 1);
   } else if (existing.billingInterval === 'ANNUAL') {
-    newPeriodEnd.setDate(newPeriodEnd.getDate() + 365);
+    newPeriodEnd.setFullYear(newPeriodEnd.getFullYear() + 1);
   }
 
   // Prepare renewal data
@@ -578,22 +584,21 @@ export async function renewSubscription(adminId, subscriptionId, context) {
     },
   };
 
-  // Renew subscription
-  const subscription = await subscriptionsRepository.renewSubscription(subscriptionId, renewalData, eventData);
-
-  // Create audit log
-  await createAuditLog({
+  // Prepare audit log data
+  const auditData = {
     adminId,
     action: 'SUBSCRIPTION_RENEWED',
     entityType: 'Subscription',
-    entityId: subscription.id,
     newValues: {
       currentPeriodStart: newPeriodStart.toISOString(),
       currentPeriodEnd: newPeriodEnd.toISOString(),
     },
     ipAddress: context.ipAddress || null,
     userAgent: context.userAgent || null,
-  });
+  };
+
+  // Renew subscription with event and audit log in transaction
+  const subscription = await subscriptionsRepository.renewSubscription(subscriptionId, renewalData, eventData, auditData);
 
   return subscription;
 }
