@@ -288,3 +288,143 @@ export const getUserActivityQuerySchema = z.object({
   actionType: z.string().optional(),
 });
 
+/**
+ * Create plan validation schema
+ */
+export const createPlanSchema = z.object({
+  name: z
+    .string({ required_error: 'Plan name is required' })
+    .min(2, 'Plan name must be at least 2 characters')
+    .max(100, 'Plan name must not exceed 100 characters'),
+  code: z
+    .string({ required_error: 'Plan code is required' })
+    .min(2, 'Plan code must be at least 2 characters')
+    .max(50, 'Plan code must not exceed 50 characters')
+    .transform((val) => val.toUpperCase()),
+  description: z.string().max(500, 'Description must not exceed 500 characters').optional(),
+  priceMonthly: z
+    .number({ required_error: 'Monthly price is required' })
+    .min(0, 'Price must be non-negative'),
+  priceYearly: z
+    .number({ required_error: 'Yearly price is required' })
+    .min(0, 'Price must be non-negative'),
+  currency: z.string().default('INR'),
+  trialDays: z.number().int().min(0, 'Trial days must be non-negative').default(0),
+  isPublic: z.boolean().default(true),
+});
+
+/**
+ * Update plan validation schema
+ */
+export const updatePlanSchema = z.object({
+  name: z
+    .string()
+    .min(2, 'Plan name must be at least 2 characters')
+    .max(100, 'Plan name must not exceed 100 characters')
+    .optional(),
+  code: z
+    .string()
+    .min(2, 'Plan code must be at least 2 characters')
+    .max(50, 'Plan code must not exceed 50 characters')
+    .transform((val) => val.toUpperCase())
+    .optional(),
+  description: z.string().max(500, 'Description must not exceed 500 characters').optional(),
+  priceMonthly: z.number().min(0, 'Price must be non-negative').optional(),
+  priceYearly: z.number().min(0, 'Price must be non-negative').optional(),
+  currency: z.string().optional(),
+  trialDays: z.number().int().min(0, 'Trial days must be non-negative').optional(),
+  isPublic: z.boolean().optional(),
+});
+
+/**
+ * Change plan status validation schema
+ */
+export const changePlanStatusSchema = z.object({
+  status: z.enum(['DRAFT', 'ACTIVE', 'ARCHIVED'], {
+    required_error: 'Status is required',
+    invalid_type_error: 'Invalid status value',
+  }),
+});
+
+/**
+ * List plans query validation schema
+ */
+export const listPlansQuerySchema = z.object({
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 10))
+    .pipe(z.number().int().min(1).max(100)),
+  search: z.string().optional(),
+  status: z.enum(['DRAFT', 'ACTIVE', 'ARCHIVED']).optional(),
+  sortBy: z
+    .enum(['createdAt', 'name', 'status', 'priceMonthly'])
+    .optional()
+    .default('createdAt'),
+  sortOrder: z
+    .enum(['asc', 'desc'])
+    .optional()
+    .default('desc'),
+});
+
+/**
+ * Add plan feature validation schema
+ */
+export const addPlanFeatureSchema = z.object({
+  featureId: z
+    .string({ required_error: 'Feature ID is required' })
+    .uuid('Invalid feature ID format'),
+  value: z.record(z.any()).default({}),
+});
+
+/**
+ * Create plan limit validation schema
+ */
+export const createPlanLimitSchema = z.object({
+  code: z
+    .string({ required_error: 'Limit code is required' })
+    .min(2, 'Limit code must be at least 2 characters')
+    .max(50, 'Limit code must not exceed 50 characters'),
+  name: z
+    .string({ required_error: 'Limit name is required' })
+    .min(2, 'Limit name must be at least 2 characters')
+    .max(100, 'Limit name must not exceed 100 characters'),
+  type: z.enum(['COUNT', 'STORAGE_BYTES', 'TOKENS', 'CREDITS', 'REQUESTS'], {
+    required_error: 'Limit type is required',
+    invalid_type_error: 'Invalid limit type',
+  }),
+  limitValue: z
+    .string({ required_error: 'Limit value is required' })
+    .refine((val) => !isNaN(BigInt(val)), 'Limit value must be a valid number')
+    .transform((val) => BigInt(val)),
+  resetPeriod: z.string().max(50, 'Reset period must not exceed 50 characters').optional(),
+});
+
+/**
+ * Update plan limit validation schema
+ */
+export const updatePlanLimitSchema = z.object({
+  code: z
+    .string()
+    .min(2, 'Limit code must be at least 2 characters')
+    .max(50, 'Limit code must not exceed 50 characters')
+    .optional(),
+  name: z
+    .string()
+    .min(2, 'Limit name must be at least 2 characters')
+    .max(100, 'Limit name must not exceed 100 characters')
+    .optional(),
+  type: z.enum(['COUNT', 'STORAGE_BYTES', 'TOKENS', 'CREDITS', 'REQUESTS']).optional(),
+  limitValue: z
+    .string()
+    .refine((val) => !isNaN(BigInt(val)), 'Limit value must be a valid number')
+    .transform((val) => BigInt(val))
+    .optional(),
+  resetPeriod: z.string().max(50, 'Reset period must not exceed 50 characters').optional(),
+});
+
