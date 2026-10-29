@@ -113,79 +113,6 @@ export default async function projectsRoutes(fastify) {
     listProjectsHandler
   );
 
-  // Get project details
-  fastify.get(
-    '/:id',
-    {
-      preHandler: [fastify.requireAdmin],
-      schema: {
-        description: 'Get detailed project information by ID',
-        tags: ['Admin - Projects'],
-        security: [{ BearerAuth: [] }],
-        params: {
-          type: 'object',
-          required: ['id'],
-          properties: {
-            id: { type: 'string', format: 'uuid', description: 'Project ID' },
-          },
-        },
-        response: {
-          200: {
-            description: 'Project details retrieved successfully',
-            type: 'object',
-            properties: {
-              success: { type: 'boolean' },
-              data: {
-                type: 'object',
-                properties: {
-                  id: { type: 'string', format: 'uuid' },
-                  companyId: { type: 'string', format: 'uuid' },
-                  name: { type: 'string' },
-                  code: { type: 'string' },
-                  description: { type: 'string' },
-                  stage: { type: 'string' },
-                  status: { type: 'string' },
-                  priority: { type: 'integer' },
-                  progressPercentage: { type: 'number' },
-                  healthScore: { type: 'number' },
-                  company: { type: 'object' },
-                  owner: { type: 'object' },
-                  members: { type: 'array' },
-                  assignments: { type: 'array' },
-                  stats: {
-                    type: 'object',
-                    properties: {
-                      memberCount: { type: 'integer' },
-                      assignmentCount: { type: 'integer' },
-                      documentCount: { type: 'integer' },
-                      taskCount: { type: 'integer' },
-                      designCount: { type: 'integer' },
-                      testCaseCount: { type: 'integer' },
-                      queryCount: { type: 'integer' },
-                      conflictCount: { type: 'integer' },
-                    },
-                  },
-                  createdAt: { type: 'string', format: 'date-time' },
-                  updatedAt: { type: 'string', format: 'date-time' },
-                },
-              },
-            },
-          },
-          404: {
-            description: 'Project not found',
-            type: 'object',
-            properties: {
-              success: { type: 'boolean' },
-              code: { type: 'string' },
-              message: { type: 'string' },
-            },
-          },
-        },
-      },
-    },
-    getProjectDetailsHandler
-  );
-
   // Get project stage distribution
   fastify.get(
     '/charts/stage-distribution',
@@ -280,5 +207,78 @@ export default async function projectsRoutes(fastify) {
       },
     },
     getProjectStatusDistributionHandler
+  );
+
+  // Get project details
+  fastify.get(
+    '/:id',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        description: 'Get detailed project information by ID',
+        tags: ['Admin - Projects'],
+        security: [{ BearerAuth: [] }],
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', format: 'uuid', description: 'Project ID' },
+          },
+        },
+        response: {
+          200: {
+            description: 'Project details retrieved successfully',
+            type: 'object',
+            properties: {
+              success: { type: 'boolean' },
+              data: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string', format: 'uuid' },
+                  companyId: { type: 'string', format: 'uuid' },
+                  name: { type: 'string' },
+                  code: { type: 'string' },
+                  description: { type: 'string' },
+                  stage: { type: 'string' },
+                  status: { type: 'string' },
+                  priority: { type: 'integer' },
+                  progressPercentage: { type: 'number' },
+                  healthScore: { type: 'number' },
+                  company: { type: 'object' },
+                  owner: { type: 'object' },
+                  members: { type: 'array' },
+                  assignments: { type: 'array' },
+                  stats: {
+                    type: 'object',
+                    properties: {
+                      memberCount: { type: 'integer' },
+                      assignmentCount: { type: 'integer' },
+                      documentCount: { type: 'integer' },
+                      taskCount: { type: 'integer' },
+                      designCount: { type: 'integer' },
+                      testCaseCount: { type: 'integer' },
+                      queryCount: { type: 'integer' },
+                      conflictCount: { type: 'integer' },
+                    },
+                  },
+                  createdAt: { type: 'string', format: 'date-time' },
+                  updatedAt: { type: 'string', format: 'date-time' },
+                },
+              },
+            },
+          },
+          404: {
+            description: 'Project not found',
+            type: 'object',
+            properties: {
+              success: { type: 'boolean' },
+              code: { type: 'string' },
+              message: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+    getProjectDetailsHandler
   );
 }
