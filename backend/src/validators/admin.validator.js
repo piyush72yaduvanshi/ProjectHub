@@ -927,3 +927,170 @@ export const projectDistributionQuerySchema = z.object({
     .datetime({ offset: true, message: 'Invalid dateTo format' })
     .optional(),
 });
+
+/**
+ * MODULE 10: Audit Logs & Reporting Validators
+ */
+
+/**
+ * Audit log query validation schema
+ */
+export const auditLogQuerySchema = z.object({
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 20))
+    .pipe(z.number().int().min(1).max(100)),
+  adminId: z
+    .string()
+    .uuid('Invalid admin ID format')
+    .optional(),
+  companyId: z
+    .string()
+    .uuid('Invalid company ID format')
+    .optional(),
+  action: z.string().optional(),
+  entityType: z.string().optional(),
+  entityId: z
+    .string()
+    .uuid('Invalid entity ID format')
+    .optional(),
+  dateFrom: z
+    .string()
+    .datetime({ offset: true, message: 'Invalid dateFrom format' })
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime({ offset: true, message: 'Invalid dateTo format' })
+    .optional(),
+  sortBy: z
+    .enum(['createdAt', 'action', 'entityType'])
+    .optional()
+    .default('createdAt'),
+  sortOrder: z
+    .enum(['asc', 'desc'])
+    .optional()
+    .default('desc'),
+});
+
+/**
+ * Export audit logs validation schema
+ */
+export const exportAuditLogsSchema = z.object({
+  format: z.enum(['CSV', 'JSON'], {
+    required_error: 'Export format is required',
+    invalid_type_error: 'Invalid format value',
+  }),
+  filters: z.object({
+    adminId: z.string().uuid('Invalid admin ID format').optional(),
+    companyId: z.string().uuid('Invalid company ID format').optional(),
+    action: z.string().optional(),
+    entityType: z.string().optional(),
+    entityId: z.string().uuid('Invalid entity ID format').optional(),
+    dateFrom: z.string().datetime({ offset: true }).optional(),
+    dateTo: z.string().datetime({ offset: true }).optional(),
+  }).optional(),
+  maxRecords: z
+    .number()
+    .int()
+    .min(1)
+    .max(10000)
+    .default(10000)
+    .optional(),
+});
+
+/**
+ * Security events query validation schema
+ */
+export const securityEventsQuerySchema = z.object({
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 20))
+    .pipe(z.number().int().min(1).max(100)),
+  companyId: z
+    .string()
+    .uuid('Invalid company ID format')
+    .optional(),
+  userId: z
+    .string()
+    .uuid('Invalid user ID format')
+    .optional(),
+  type: z
+    .enum([
+      'LOGIN_SUCCESS',
+      'LOGIN_FAILED',
+      'LOGOUT',
+      'PASSWORD_CHANGED',
+      'PASSWORD_RESET',
+      'MFA_ENABLED',
+      'MFA_DISABLED',
+      'SESSION_REVOKED',
+      'ACCOUNT_LOCKED',
+      'ACCOUNT_UNLOCKED',
+      'INVITATION_CREATED',
+      'INVITATION_ACCEPTED',
+      'SUSPICIOUS_ACTIVITY',
+    ])
+    .optional(),
+  dateFrom: z
+    .string()
+    .datetime({ offset: true, message: 'Invalid dateFrom format' })
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime({ offset: true, message: 'Invalid dateTo format' })
+    .optional(),
+  sortBy: z
+    .enum(['createdAt', 'type'])
+    .optional()
+    .default('createdAt'),
+  sortOrder: z
+    .enum(['asc', 'desc'])
+    .optional()
+    .default('desc'),
+});
+
+/**
+ * Failed login attempts query validation schema
+ */
+export const failedLoginQuerySchema = z.object({
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 20))
+    .pipe(z.number().int().min(1).max(100)),
+  email: z.string().optional(),
+  ipAddress: z.string().optional(),
+  dateFrom: z
+    .string()
+    .datetime({ offset: true, message: 'Invalid dateFrom format' })
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime({ offset: true, message: 'Invalid dateTo format' })
+    .optional(),
+  sortBy: z
+    .enum(['createdAt', 'ipAddress'])
+    .optional()
+    .default('createdAt'),
+  sortOrder: z
+    .enum(['asc', 'desc'])
+    .optional()
+    .default('desc'),
+});
