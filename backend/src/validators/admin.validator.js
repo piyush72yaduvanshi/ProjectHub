@@ -660,3 +660,120 @@ export const outstandingInvoicesQuerySchema = z.object({
     .transform((val) => (val ? parseInt(val, 10) : 10))
     .pipe(z.number().int().min(1).max(100)),
 });
+
+/**
+ * MODULE 7: Usage & Quotas Validators
+ */
+
+/**
+ * Company usage overview query validation schema
+ */
+export const companyUsageQuerySchema = z.object({
+  companyId: z
+    .string({ required_error: 'companyId is required' })
+    .uuid('Invalid companyId format'),
+  periodStart: z
+    .string()
+    .datetime('Invalid periodStart format')
+    .optional(),
+});
+
+/**
+ * Usage history query validation schema
+ */
+export const usageHistoryQuerySchema = z.object({
+  companyId: z
+    .string({ required_error: 'companyId is required' })
+    .uuid('Invalid companyId format'),
+  metric: z.string().optional(),
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 10))
+    .pipe(z.number().int().min(1).max(100)),
+  dateFrom: z
+    .string()
+    .datetime('Invalid dateFrom format')
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime('Invalid dateTo format')
+    .optional(),
+  sortBy: z
+    .enum(['createdAt', 'quantity', 'metric'])
+    .optional()
+    .default('createdAt'),
+  sortOrder: z
+    .enum(['asc', 'desc'])
+    .optional()
+    .default('desc'),
+});
+
+/**
+ * Detailed usage by metric query validation schema
+ */
+export const detailedUsageByMetricQuerySchema = z.object({
+  companyId: z
+    .string({ required_error: 'companyId is required' })
+    .uuid('Invalid companyId format'),
+  metric: z
+    .string({ required_error: 'metric is required' })
+    .min(1, 'Metric is required'),
+  dateFrom: z
+    .string()
+    .datetime('Invalid dateFrom format')
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime('Invalid dateTo format')
+    .optional(),
+  groupBy: z
+    .enum(['hour', 'day', 'week', 'month'])
+    .optional()
+    .default('day'),
+});
+
+/**
+ * Reset usage counter validation schema
+ */
+export const resetUsageCounterSchema = z.object({
+  companyId: z
+    .string({ required_error: 'companyId is required' })
+    .uuid('Invalid companyId format'),
+  metric: z
+    .string({ required_error: 'metric is required' })
+    .min(1, 'Metric is required'),
+  resetToValue: z
+    .string()
+    .optional()
+    .refine((val) => !val || !isNaN(BigInt(val)), 'resetToValue must be a valid number')
+    .transform((val) => (val ? BigInt(val) : BigInt(0)))
+    .refine((val) => val >= 0n, 'resetToValue must be non-negative')
+    .default('0'),
+});
+
+/**
+ * Usage alert query validation schema
+ */
+export const usageAlertQuerySchema = z.object({
+  threshold: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseFloat(val) : 0.8))
+    .pipe(z.number().min(0).max(1)),
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 10))
+    .pipe(z.number().int().min(1).max(100)),
+});
