@@ -92,10 +92,6 @@ export async function updatePlatformSetting(adminId, key, body, context) {
       description: updated.description,
       category: updated.category,
     },
-    metadata: {
-      key,
-      settingType: typeof updated.value,
-    },
     ipAddress: context.ipAddress,
     userAgent: context.userAgent,
   });
@@ -172,10 +168,6 @@ export async function toggleFeatureFlag(adminId, key, body, context) {
     },
     newValues: {
       isActive: updated.isActive,
-    },
-    metadata: {
-      key,
-      status: validated.isActive ? 'enabled' : 'disabled',
     },
     ipAddress: context.ipAddress,
     userAgent: context.userAgent,
