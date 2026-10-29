@@ -481,3 +481,182 @@ export const changeSubscriptionStatusSchema = z.object({
     invalid_type_error: 'Invalid status value',
   }),
 });
+
+/**
+ * MODULE 6: Billing & Payments Validators
+ */
+
+/**
+ * List invoices query validation schema
+ */
+export const listInvoicesQuerySchema = z.object({
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 10))
+    .pipe(z.number().int().min(1).max(100)),
+  companyId: z
+    .string()
+    .uuid('Invalid companyId format')
+    .optional(),
+  subscriptionId: z
+    .string()
+    .uuid('Invalid subscriptionId format')
+    .optional(),
+  status: z
+    .enum(['DRAFT', 'OPEN', 'PAID', 'VOID', 'UNCOLLECTIBLE', 'FAILED'])
+    .optional(),
+  dateFrom: z
+    .string()
+    .datetime('Invalid dateFrom format')
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime('Invalid dateTo format')
+    .optional(),
+  sortBy: z
+    .enum(['createdAt', 'amount', 'status', 'issuedAt', 'dueAt'])
+    .optional()
+    .default('createdAt'),
+  sortOrder: z
+    .enum(['asc', 'desc'])
+    .optional()
+    .default('desc'),
+});
+
+/**
+ * Invoice status update validation schema
+ */
+export const invoiceStatusSchema = z.object({
+  status: z.enum(['DRAFT', 'OPEN', 'PAID', 'VOID', 'UNCOLLECTIBLE', 'FAILED'], {
+    required_error: 'Status is required',
+    invalid_type_error: 'Invalid status value',
+  }),
+});
+
+/**
+ * List payments query validation schema
+ */
+export const listPaymentsQuerySchema = z.object({
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 10))
+    .pipe(z.number().int().min(1).max(100)),
+  companyId: z
+    .string()
+    .uuid('Invalid companyId format')
+    .optional(),
+  invoiceId: z
+    .string()
+    .uuid('Invalid invoiceId format')
+    .optional(),
+  status: z
+    .enum(['PENDING', 'SUCCESS', 'FAILED', 'REFUNDED', 'PARTIALLY_REFUNDED'])
+    .optional(),
+  dateFrom: z
+    .string()
+    .datetime('Invalid dateFrom format')
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime('Invalid dateTo format')
+    .optional(),
+  sortBy: z
+    .enum(['createdAt', 'amount', 'status', 'paidAt'])
+    .optional()
+    .default('createdAt'),
+  sortOrder: z
+    .enum(['asc', 'desc'])
+    .optional()
+    .default('desc'),
+});
+
+/**
+ * Refund payment validation schema
+ */
+export const refundPaymentSchema = z.object({
+  amount: z
+    .number({ required_error: 'Refund amount is required' })
+    .min(0.01, 'Refund amount must be greater than 0'),
+  reason: z
+    .string({ required_error: 'Refund reason is required' })
+    .min(5, 'Reason must be at least 5 characters')
+    .max(500, 'Reason must not exceed 500 characters'),
+  metadata: z.record(z.any()).optional(),
+});
+
+/**
+ * Revenue analytics query validation schema
+ */
+export const revenueAnalyticsQuerySchema = z.object({
+  dateFrom: z
+    .string({ required_error: 'dateFrom is required' })
+    .datetime('Invalid dateFrom format'),
+  dateTo: z
+    .string({ required_error: 'dateTo is required' })
+    .datetime('Invalid dateTo format'),
+  groupBy: z
+    .enum(['day', 'week', 'month'], {
+      required_error: 'groupBy is required',
+      invalid_type_error: 'Invalid groupBy value',
+    })
+    .default('day'),
+});
+
+/**
+ * Failed payments report query validation schema
+ */
+export const failedPaymentsReportQuerySchema = z.object({
+  dateFrom: z
+    .string()
+    .datetime('Invalid dateFrom format')
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime('Invalid dateTo format')
+    .optional(),
+  companyId: z
+    .string()
+    .uuid('Invalid companyId format')
+    .optional(),
+});
+
+/**
+ * Outstanding invoices query validation schema
+ */
+export const outstandingInvoicesQuerySchema = z.object({
+  companyId: z
+    .string()
+    .uuid('Invalid companyId format')
+    .optional(),
+  overdueOnly: z
+    .string()
+    .optional()
+    .transform((val) => {
+      if (val === 'true') return true;
+      if (val === 'false') return false;
+      return false;
+    })
+    .pipe(z.boolean()),
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 10))
+    .pipe(z.number().int().min(1).max(100)),
+});
