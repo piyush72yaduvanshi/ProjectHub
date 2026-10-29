@@ -434,11 +434,15 @@ export async function getSubscriptionChartData({ dateFrom, dateTo }) {
 export async function getRecentActivityFeed({ page, limit, entityType, actionType }) {
   const skip = (page - 1) * limit;
   const activities = [];
+  
+  // Maximum records to fetch per entity type to enable proper pagination
+  // This ensures users can paginate through historical data correctly
+  const MAX_RECORDS_PER_TYPE = 1000;
 
   // Fetch recent company creations
   if (!entityType || entityType === 'COMPANY') {
     const companies = await prisma.company.findMany({
-      take: limit,
+      take: MAX_RECORDS_PER_TYPE,
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -464,7 +468,7 @@ export async function getRecentActivityFeed({ page, limit, entityType, actionTyp
   // Fetch recent user creations
   if (!entityType || entityType === 'USER') {
     const users = await prisma.user.findMany({
-      take: limit,
+      take: MAX_RECORDS_PER_TYPE,
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -496,7 +500,7 @@ export async function getRecentActivityFeed({ page, limit, entityType, actionTyp
   // Fetch recent project creations
   if (!entityType || entityType === 'PROJECT') {
     const projects = await prisma.project.findMany({
-      take: limit,
+      take: MAX_RECORDS_PER_TYPE,
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -529,7 +533,7 @@ export async function getRecentActivityFeed({ page, limit, entityType, actionTyp
   // Fetch recent subscription changes
   if (!entityType || entityType === 'SUBSCRIPTION') {
     const subscriptions = await prisma.subscription.findMany({
-      take: limit,
+      take: MAX_RECORDS_PER_TYPE,
       orderBy: { updatedAt: 'desc' },
       select: {
         id: true,
@@ -565,7 +569,7 @@ export async function getRecentActivityFeed({ page, limit, entityType, actionTyp
   // Fetch recent successful payments
   if (!entityType || entityType === 'PAYMENT') {
     const payments = await prisma.payment.findMany({
-      take: limit,
+      take: MAX_RECORDS_PER_TYPE,
       orderBy: { paidAt: 'desc' },
       where: {
         status: 'SUCCESS',
@@ -602,9 +606,11 @@ export async function getRecentActivityFeed({ page, limit, entityType, actionTyp
   // Sort all activities by timestamp descending
   activities.sort((a, b) => b.timestamp - a.timestamp);
 
-  // Paginate
-  const paginatedActivities = activities.slice(skip, skip + limit);
+  // Calculate correct total count for pagination
   const total = activities.length;
+
+  // Apply pagination after sorting
+  const paginatedActivities = activities.slice(skip, skip + limit);
 
   return {
     activities: paginatedActivities,

@@ -66,6 +66,11 @@ export async function getCompanyGrowthMetrics(query = {}) {
   if (validatedQuery.dateFrom && validatedQuery.dateTo) {
     dateFrom = new Date(validatedQuery.dateFrom);
     dateTo = new Date(validatedQuery.dateTo);
+    
+    // Validate date range
+    if (dateFrom >= dateTo) {
+      throw new Error('dateFrom must be before dateTo');
+    }
   } else {
     const dates = calculatePeriodDates(validatedQuery.period);
     dateFrom = dates.dateFrom;
@@ -116,6 +121,11 @@ export async function getUserGrowthMetrics(query = {}) {
   if (validatedQuery.dateFrom && validatedQuery.dateTo) {
     dateFrom = new Date(validatedQuery.dateFrom);
     dateTo = new Date(validatedQuery.dateTo);
+    
+    // Validate date range
+    if (dateFrom >= dateTo) {
+      throw new Error('dateFrom must be before dateTo');
+    }
   } else {
     const dates = calculatePeriodDates(validatedQuery.period);
     dateFrom = dates.dateFrom;
@@ -168,6 +178,11 @@ export async function getProjectGrowthMetrics(query = {}) {
   if (validatedQuery.dateFrom && validatedQuery.dateTo) {
     dateFrom = new Date(validatedQuery.dateFrom);
     dateTo = new Date(validatedQuery.dateTo);
+    
+    // Validate date range
+    if (dateFrom >= dateTo) {
+      throw new Error('dateFrom must be before dateTo');
+    }
   } else {
     const dates = calculatePeriodDates(validatedQuery.period);
     dateFrom = dates.dateFrom;
@@ -219,6 +234,11 @@ export async function getRevenueOverview(query = {}) {
   if (validatedQuery.dateFrom && validatedQuery.dateTo) {
     dateFrom = new Date(validatedQuery.dateFrom);
     dateTo = new Date(validatedQuery.dateTo);
+    
+    // Validate date range
+    if (dateFrom >= dateTo) {
+      throw new Error('dateFrom must be before dateTo');
+    }
   } else {
     // Default to last 12 months
     dateTo = new Date();
@@ -283,6 +303,11 @@ export async function getSubscriptionChartData(query = {}) {
   if (validatedQuery.dateFrom && validatedQuery.dateTo) {
     dateFrom = new Date(validatedQuery.dateFrom);
     dateTo = new Date(validatedQuery.dateTo);
+    
+    // Validate date range
+    if (dateFrom >= dateTo) {
+      throw new Error('dateFrom must be before dateTo');
+    }
   } else {
     // Default to last 90 days
     dateTo = new Date();
