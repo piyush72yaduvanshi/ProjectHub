@@ -87,7 +87,7 @@ export async function getServiceHealthChecks(query) {
     }
 
     // Storage degradation affects overall
-    if (storageHealth.status === 'down' && results.overall === 'healthy') {
+    if (storageHealth.status === 'down' && results.overall !== 'down') {
       results.overall = 'degraded';
     }
   }
@@ -192,22 +192,21 @@ export async function retryBackgroundJob(adminId, jobId, body, context) {
   // Retry job
   const result = await operationsRepository.retryBackgroundJob(validatedJobId);
 
-  // Create audit log if job system is available
-  if (result.status !== 'NOT_AVAILABLE') {
-    await createAuditLog({
-      adminId,
-      action: 'RETRY_BACKGROUND_JOB',
-      entityType: 'BackgroundJob',
-      entityId: validatedJobId,
-      oldValues: null,
-      newValues: {
-        retryCount: validated.retryCount,
-        retriedAt: new Date().toISOString(),
-      },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent,
-    });
-  }
+  // Create audit log for all SUPER_ADMIN actions regardless of system availability
+  await createAuditLog({
+    adminId,
+    action: 'RETRY_BACKGROUND_JOB',
+    entityType: 'BackgroundJob',
+    entityId: validatedJobId,
+    oldValues: null,
+    newValues: {
+      retryCount: validated.retryCount,
+      retriedAt: new Date().toISOString(),
+      systemStatus: result.status,
+    },
+    ipAddress: context.ipAddress,
+    userAgent: context.userAgent,
+  });
 
   return {
     jobId: validatedJobId,
