@@ -777,3 +777,89 @@ export const usageAlertQuerySchema = z.object({
     .transform((val) => (val ? parseInt(val, 10) : 10))
     .pipe(z.number().int().min(1).max(100)),
 });
+
+/**
+ * MODULE 8: Enhanced Dashboard Metrics Validators
+ */
+
+/**
+ * Growth metrics query validation schema
+ */
+export const growthMetricsQuerySchema = z.object({
+  period: z
+    .enum(['7d', '30d', '90d', '1y'])
+    .optional()
+    .default('30d'),
+  dateFrom: z
+    .string()
+    .datetime('Invalid dateFrom format')
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime('Invalid dateTo format')
+    .optional(),
+  groupBy: z
+    .enum(['day', 'week', 'month'])
+    .optional()
+    .default('day'),
+});
+
+/**
+ * Revenue overview query validation schema
+ */
+export const revenueOverviewQuerySchema = z.object({
+  dateFrom: z
+    .string()
+    .datetime('Invalid dateFrom format')
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime('Invalid dateTo format')
+    .optional(),
+  groupBy: z
+    .enum(['day', 'week', 'month'])
+    .optional()
+    .default('month'),
+  companyId: z
+    .string()
+    .uuid('Invalid companyId format')
+    .optional(),
+});
+
+/**
+ * Subscription chart query validation schema
+ */
+export const subscriptionChartQuerySchema = z.object({
+  dateFrom: z
+    .string()
+    .datetime('Invalid dateFrom format')
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime('Invalid dateTo format')
+    .optional(),
+  groupBy: z
+    .enum(['day', 'week', 'month'])
+    .optional()
+    .default('day'),
+});
+
+/**
+ * Activity feed query validation schema
+ */
+export const activityFeedQuerySchema = z.object({
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 20))
+    .pipe(z.number().int().min(1).max(100)),
+  entityType: z
+    .enum(['COMPANY', 'USER', 'PROJECT', 'SUBSCRIPTION', 'PAYMENT'])
+    .optional(),
+  actionType: z.string().optional(),
+});
