@@ -1,5 +1,4 @@
 import * as auditRepository from './audit.repository.js';
-import { createAuditLog } from '../../../lib/auditLogger.js';
 
 /**
  * List audit logs with filters and pagination

@@ -19,9 +19,7 @@ export async function listAuditLogsHandler(req, reply) {
     const result = await auditService.listAuditLogs(query);
 
     return reply.code(200).send(
-      successResponse('Audit logs retrieved successfully', result, {
-        pagination: result.pagination,
-      })
+      successResponse(result, 'Audit logs retrieved successfully')
     );
   } catch (error) {
     if (error instanceof ZodError) {
@@ -45,7 +43,7 @@ export async function getAuditLogDetailsHandler(req, reply) {
     const auditLogId = uuidSchema.parse(req.params.id);
     const log = await auditService.getAuditLogDetails(auditLogId);
 
-    return reply.code(200).send(successResponse('Audit log details retrieved successfully', log));
+    return reply.code(200).send(successResponse(log, 'Audit log details retrieved successfully'));
   } catch (error) {
     if (error instanceof ZodError) {
       return reply.code(400).send({
@@ -72,6 +70,15 @@ export async function getAuditLogDetailsHandler(req, reply) {
  */
 export async function exportAuditLogsHandler(req, reply) {
   try {
+    // Role authorization check - only SUPER_ADMIN and OPERATIONS_ADMIN can export
+    if (!['SUPER_ADMIN', 'OPERATIONS_ADMIN'].includes(req.admin.role)) {
+      return reply.code(403).send({
+        success: false,
+        code: 'FORBIDDEN',
+        message: 'Insufficient permissions to export audit logs',
+      });
+    }
+
     const exportParams = exportAuditLogsSchema.parse(req.body);
     const { data, filename, contentType } = await auditService.exportAuditLogs(
       exportParams,
@@ -109,9 +116,7 @@ export async function listSecurityEventsHandler(req, reply) {
     const result = await auditService.listSecurityEvents(query);
 
     return reply.code(200).send(
-      successResponse('Security events retrieved successfully', result, {
-        pagination: result.pagination,
-      })
+      successResponse(result, 'Security events retrieved successfully')
     );
   } catch (error) {
     if (error instanceof ZodError) {
@@ -135,7 +140,7 @@ export async function getSecurityEventDetailsHandler(req, reply) {
     const eventId = uuidSchema.parse(req.params.id);
     const event = await auditService.getSecurityEventDetails(eventId);
 
-    return reply.code(200).send(successResponse('Security event details retrieved successfully', event));
+    return reply.code(200).send(successResponse(event, 'Security event details retrieved successfully'));
   } catch (error) {
     if (error instanceof ZodError) {
       return reply.code(400).send({
@@ -166,10 +171,7 @@ export async function listFailedLoginAttemptsHandler(req, reply) {
     const result = await auditService.listFailedLoginAttempts(query);
 
     return reply.code(200).send(
-      successResponse('Failed login attempts retrieved successfully', result, {
-        pagination: result.pagination,
-        aggregated: result.aggregated,
-      })
+      successResponse(result, 'Failed login attempts retrieved successfully')
     );
   } catch (error) {
     if (error instanceof ZodError) {
