@@ -1094,3 +1094,31 @@ export const failedLoginQuerySchema = z.object({
     .optional()
     .default('desc'),
 });
+
+// ============================================================================
+// MODULE 11: PLATFORM SETTINGS VALIDATORS
+// ============================================================================
+
+/**
+ * Update platform setting validation schema
+ */
+export const updateSettingSchema = z.object({
+  value: z.any({ required_error: 'Value is required' }),
+  description: z
+    .string()
+    .max(500, 'Description must not exceed 500 characters')
+    .optional(),
+  category: z
+    .string()
+    .max(100, 'Category must not exceed 100 characters')
+    .optional(),
+});
+
+/**
+ * Toggle feature flag validation schema
+ */
+export const toggleFeatureFlagSchema = z.object({
+  isActive: z
+    .boolean({ required_error: 'isActive is required' })
+    .describe('Feature flag status: true for enabled, false for disabled'),
+});

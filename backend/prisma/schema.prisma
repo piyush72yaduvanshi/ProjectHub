@@ -3490,3 +3490,17 @@ model InvoiceItem {
   @@index([invoiceId])
   @@map("invoice_items")
 }
+
+model PlatformSettings {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique
+  value       Json
+  description String?
+  category    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([category])
+  @@index([isActive])
+  @@map("platform_settings")
+}
