@@ -1122,3 +1122,37 @@ export const toggleFeatureFlagSchema = z.object({
     .boolean({ required_error: 'isActive is required' })
     .describe('Feature flag status: true for enabled, false for disabled'),
 });
+
+// ============================================================================
+// MODULE 12: SUPPORT & OPERATIONS VALIDATORS
+// ============================================================================
+
+/**
+ * Health check query validation schema
+ */
+export const healthCheckQuerySchema = z.object({
+  checkType: z
+    .enum(['all', 'database', 'redis', 'storage'], {
+      invalid_type_error: 'Invalid check type',
+    })
+    .optional()
+    .default('all'),
+  includeDetails: z
+    .string()
+    .optional()
+    .transform((val) => val === 'true')
+    .pipe(z.boolean().optional())
+    .default(false),
+});
+
+/**
+ * Job retry validation schema
+ */
+export const jobRetrySchema = z.object({
+  retryCount: z
+    .number({ required_error: 'retryCount is required' })
+    .int('retryCount must be an integer')
+    .min(1, 'retryCount must be at least 1')
+    .max(5, 'retryCount must not exceed 5')
+    .default(1),
+});
