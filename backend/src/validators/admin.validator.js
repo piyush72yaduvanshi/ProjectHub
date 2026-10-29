@@ -863,3 +863,67 @@ export const activityFeedQuerySchema = z.object({
     .optional(),
   actionType: z.string().optional(),
 });
+
+/**
+ * List projects query validation schema
+ */
+export const listProjectsQuerySchema = z.object({
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? parseInt(val, 10) : 20))
+    .pipe(z.number().int().min(1).max(100)),
+  companyId: z
+    .string()
+    .uuid('Invalid company ID format')
+    .optional(),
+  status: z
+    .enum(['ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED', 'ARCHIVED'])
+    .optional(),
+  stage: z
+    .enum(['INTAKE', 'QUOTATION', 'STUDY', 'DOCUMENTATION', 'DESIGN', 'VERIFICATION', 'PUBLISHED', 'EXECUTION', 'QA', 'DELIVERED'])
+    .optional(),
+  ownerId: z
+    .string()
+    .uuid('Invalid owner ID format')
+    .optional(),
+  dateFrom: z
+    .string()
+    .datetime({ offset: true, message: 'Invalid dateFrom format' })
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime({ offset: true, message: 'Invalid dateTo format' })
+    .optional(),
+  sortBy: z
+    .enum(['createdAt', 'name', 'status', 'stage', 'priority'])
+    .optional()
+    .default('createdAt'),
+  sortOrder: z
+    .enum(['asc', 'desc'])
+    .optional()
+    .default('desc'),
+});
+
+/**
+ * Project distribution query validation schema
+ */
+export const projectDistributionQuerySchema = z.object({
+  companyId: z
+    .string()
+    .uuid('Invalid company ID format')
+    .optional(),
+  dateFrom: z
+    .string()
+    .datetime({ offset: true, message: 'Invalid dateFrom format' })
+    .optional(),
+  dateTo: z
+    .string()
+    .datetime({ offset: true, message: 'Invalid dateTo format' })
+    .optional(),
+});
