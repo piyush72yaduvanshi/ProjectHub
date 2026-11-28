@@ -174,6 +174,21 @@ export const changeCompanyUserStatusSchema = z.object({
 });
 
 /**
+ * Assign / update company user roles validation schema
+ */
+export const assignCompanyUserRolesSchema = z.object({
+  roleIds: z
+    .array(z.string().uuid('Invalid role ID format'), {
+      required_error: 'roleIds is required',
+    })
+    .min(1, 'At least one role must be selected'),
+  reason: z.preprocess(
+    emptyToUndefined,
+    z.string().max(500, 'Reason must not exceed 500 characters').optional()
+  ),
+});
+
+/**
  * Pagination validation schema
  */
 export const paginationSchema = z.object({

@@ -12,6 +12,7 @@ import {
   changeCompanyStatusSchema,
   companyLifecycleReasonSchema,
   changeCompanyUserStatusSchema,
+  assignCompanyUserRolesSchema,
 } from '../../../validators/admin.validator.js';
 
 // Valid CompanyStatus enum values from Prisma schema
@@ -863,6 +864,136 @@ export async function changeCompanyUserStatus(
     );
 
     return updatedUser;
+  });
+}
+
+/**
+ * Assign / update tenant roles for a company user
+ * @param {string} adminId - Admin UUID
+ * @param {string} companyId - Company UUID
+ * @param {string} userId - User UUID
+ * @param {Object} payload - { roleIds, reason }
+ * @param {Object} context - Request context (ipAddress, userAgent)
+ * @returns {Promise<Object>} Updated safe user with roles
+ */
+export async function assignCompanyUserRoles(
+  adminId,
+  companyId,
+  userId,
+  payload = {},
+  context = {}
+) {
+  if (!UUID_REGEX.test(companyId)) {
+    const error = new Error('Invalid company ID format');
+    error.statusCode = 400;
+    error.code = 'INVALID_COMPANY_ID';
+    throw error;
+  }
+
+  if (!UUID_REGEX.test(userId)) {
+    const error = new Error('Invalid user ID format');
+    error.statusCode = 400;
+    error.code = 'INVALID_USER_ID';
+    throw error;
+  }
+
+  const { roleIds, reason } = assignCompanyUserRolesSchema.parse(payload || {});
+  const uniqueRoleIds = [...new Set(roleIds)];
+
+  return await prisma.$transaction(async (tx) => {
+    const company = await companyRepository.getCompanyById(companyId, tx);
+    if (!company) {
+      const error = new Error('Company not found');
+      error.statusCode = 404;
+      error.code = 'COMPANY_NOT_FOUND';
+      throw error;
+    }
+
+    const existingUser = await companyRepository.getCompanyUserById(companyId, userId, tx);
+    if (!existingUser) {
+      const error = new Error('User not found in this company');
+      error.statusCode = 404;
+      error.code = 'USER_NOT_FOUND';
+      throw error;
+    }
+
+    const validRoles = await companyRepository.getCompanyRolesByIds(
+      companyId,
+      uniqueRoleIds,
+      tx
+    );
+    if (validRoles.length !== uniqueRoleIds.length) {
+      const error = new Error(
+        'One or more selected roles are invalid, inactive, or do not belong to this company'
+      );
+      error.statusCode = 400;
+      error.code = 'INVALID_ROLE';
+      throw error;
+    }
+
+    const existingRoles = (existingUser.memberships || [])
+      .map((m) => m.role)
+      .filter(Boolean);
+    const existingRoleIds = existingRoles.map((r) => r.id);
+
+    const rolesToAdd = uniqueRoleIds.filter((id) => !existingRoleIds.includes(id));
+    const rolesToRemove = existingRoleIds.filter((id) => !uniqueRoleIds.includes(id));
+
+    if (rolesToAdd.length === 0 && rolesToRemove.length === 0) {
+      const error = new Error('User already has the selected role(s) assigned');
+      error.statusCode = 409;
+      error.code = 'ROLE_ASSIGNMENT_CONFLICT';
+      throw error;
+    }
+
+    const updated = await companyRepository.replaceCompanyUserRoles(
+      companyId,
+      userId,
+      rolesToRemove,
+      rolesToAdd,
+      tx
+    );
+
+    await createAuditLog(
+      {
+        adminId,
+        companyId,
+        action: 'USER_ROLES_UPDATED',
+        entityType: 'User',
+        entityId: userId,
+        oldValues: {
+          roles: existingRoles.map((r) => ({ id: r.id, name: r.name, slug: r.slug })),
+        },
+        newValues: {
+          roles: validRoles.map((r) => ({ id: r.id, name: r.name, slug: r.slug })),
+          ...(reason ? { reason } : {}),
+        },
+        ipAddress: context.ipAddress || null,
+        userAgent: context.userAgent || null,
+      },
+      tx
+    );
+
+    const {
+      memberships = [],
+      teamMemberships = [],
+      projectMemberships = [],
+      _count,
+      ...userData
+    } = updated;
+
+    return {
+      ...userData,
+      roles: memberships.map((m) => m.role).filter(Boolean),
+      teams: teamMemberships.map((tm) => tm.team).filter(Boolean),
+      projectSummary: {
+        totalProjects: _count?.projectMemberships ?? projectMemberships.length,
+        recentProjects: projectMemberships.map((pm) => ({
+          access: pm.access,
+          ...pm.project,
+        })),
+      },
+    };
   });
 }
 

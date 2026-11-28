@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { adminCompanyService } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import CompanyUserStatusModal from './CompanyUserStatusModal';
+import CompanyUserRoleModal from './CompanyUserRoleModal';
 import {
   X,
   ArrowLeft,
@@ -40,6 +41,7 @@ export default function CompanyUserDetailsModal({
   isOpen,
   companyId,
   userId,
+  availableRoles = [],
   onClose,
   onStatusUpdated,
 }) {
@@ -53,6 +55,7 @@ export default function CompanyUserDetailsModal({
     isOpen: false,
     targetStatus: null,
   });
+  const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState(null);
 
   const fetchUserDetails = async () => {
@@ -130,6 +133,15 @@ export default function CompanyUserDetailsModal({
   const handleStatusSuccess = async (updatedUser) => {
     setStatusModalState({ isOpen: false, targetStatus: null });
     setSuccessMessage(`Account status updated to ${updatedUser.status}.`);
+    await fetchUserDetails();
+    if (onStatusUpdated) {
+      await onStatusUpdated();
+    }
+  };
+
+  const handleRoleSuccess = async () => {
+    setIsRoleModalOpen(false);
+    setSuccessMessage('Tenant roles updated successfully.');
     await fetchUserDetails();
     if (onStatusUpdated) {
       await onStatusUpdated();
@@ -318,9 +330,20 @@ export default function CompanyUserDetailsModal({
               {/* Roles & Teams */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="bg-slate-950/40 border border-slate-800 rounded-xl p-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">
-                    <Shield className="w-4 h-4 text-indigo-400" />
-                    <span>Roles</span>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      <Shield className="w-4 h-4 text-indigo-400" />
+                      <span>Roles</span>
+                    </div>
+                    {isSuperAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setIsRoleModalOpen(true)}
+                        className="text-xs font-medium text-indigo-400 hover:text-indigo-300 transition cursor-pointer"
+                      >
+                        Assign Roles
+                      </button>
+                    )}
                   </div>
                   {user.roles && user.roles.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
@@ -448,6 +471,15 @@ export default function CompanyUserDetailsModal({
         targetStatus={statusModalState.targetStatus}
         onClose={() => setStatusModalState({ isOpen: false, targetStatus: null })}
         onSuccess={handleStatusSuccess}
+      />
+
+      <CompanyUserRoleModal
+        isOpen={isRoleModalOpen}
+        companyId={companyId}
+        user={user}
+        availableRoles={availableRoles}
+        onClose={() => setIsRoleModalOpen(false)}
+        onSuccess={handleRoleSuccess}
       />
     </div>
   );

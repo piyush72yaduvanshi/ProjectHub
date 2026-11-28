@@ -226,6 +226,26 @@ export const adminCompanyService = {
     );
     return response;
   },
+
+  /**
+   * Assign / update tenant roles for a company user (Super Admin only)
+   * @param {string} companyId - Company UUID
+   * @param {string} userId - User UUID
+   * @param {string[]} roleIds - Array of tenant Role UUIDs
+   * @param {string} [reason] - Optional reason for audit log
+   * @returns {Promise<Object>}
+   */
+  updateUserRoles: async (companyId, userId, roleIds, reason) => {
+    const payload = { roleIds };
+    if (reason && reason.trim()) {
+      payload.reason = reason.trim();
+    }
+    const response = await adminApi.patch(
+      `/admin/companies/${companyId}/users/${userId}/role`,
+      payload
+    );
+    return response;
+  },
 };
 
 export default adminApi;

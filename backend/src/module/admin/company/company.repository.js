@@ -639,6 +639,69 @@ export async function revokeUserActiveSessions(companyId, userId, tx = prisma) {
 }
 
 /**
+ * Fetch active tenant roles belonging to a specific company by IDs
+ * @param {string} companyId - Company UUID
+ * @param {string[]} roleIds - Role UUIDs
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
+ * @returns {Promise<Array>} Matching active Role records
+ */
+export async function getCompanyRolesByIds(companyId, roleIds, tx = prisma) {
+  return await tx.role.findMany({
+    where: {
+      companyId,
+      id: { in: roleIds },
+      isActive: true,
+    },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      description: true,
+    },
+  });
+}
+
+/**
+ * Update a company user's UserRole memberships inside a transaction
+ * @param {string} companyId - Company UUID
+ * @param {string} userId - User UUID
+ * @param {string[]} rolesToRemove - Role IDs to remove
+ * @param {string[]} rolesToAdd - Role IDs to add
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
+ * @returns {Promise<Object|null>} Updated user with relations
+ */
+export async function replaceCompanyUserRoles(
+  companyId,
+  userId,
+  rolesToRemove,
+  rolesToAdd,
+  tx = prisma
+) {
+  if (rolesToRemove.length > 0) {
+    await tx.userRole.deleteMany({
+      where: {
+        companyId,
+        userId,
+        roleId: { in: rolesToRemove },
+      },
+    });
+  }
+
+  if (rolesToAdd.length > 0) {
+    await tx.userRole.createMany({
+      data: rolesToAdd.map((roleId) => ({
+        companyId,
+        userId,
+        roleId,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  return await getCompanyUserById(companyId, userId, tx);
+}
+
+/**
  * Get company projects with pagination
  * @param {string} companyId - Company UUID
  * @param {Object} options - Pagination options

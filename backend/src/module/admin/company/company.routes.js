@@ -1175,6 +1175,115 @@ export default async function companyRoutes(fastify, options) {
   }, companyController.changeCompanyUserStatusHandler);
 
   /**
+   * PATCH /api/v1/admin/companies/:companyId/users/:userId/role
+   * Assign / update tenant roles for a company user
+   * Requires Super Admin authentication and authorization
+   */
+  fastify.patch('/:companyId/users/:userId/role', {
+    preHandler: [fastify.requireSuperAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'Assign company user roles',
+      description: 'Assign or update tenant-scoped roles for a company user with audit logging (Super Admin only)',
+      params: {
+        type: 'object',
+        required: ['companyId', 'userId'],
+        properties: {
+          companyId: { type: 'string', description: 'Company UUID' },
+          userId: { type: 'string', description: 'User UUID' },
+        },
+      },
+      body: {
+        type: 'object',
+        required: ['roleIds'],
+        properties: {
+          roleIds: {
+            type: 'array',
+            items: { type: 'string' },
+            minItems: 1,
+            description: 'Array of tenant Role UUIDs belonging to the company',
+          },
+          reason: {
+            type: 'string',
+            maxLength: 500,
+            description: 'Optional reason for audit log',
+          },
+        },
+      },
+      response: {
+        200: {
+          description: 'Company user roles updated successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company user roles updated successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                user: { type: 'object', additionalProperties: true },
+              },
+            },
+          },
+        },
+        400: {
+          description: 'Bad Request - Invalid ID, role, or payload',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        401: {
+          description: 'Unauthorized',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        403: {
+          description: 'Forbidden - Requires SUPER_ADMIN role',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        404: {
+          description: 'Company or user not found',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        409: {
+          description: 'Conflict - User already has selected role(s)',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        500: {
+          description: 'Internal server error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, companyController.assignCompanyUserRolesHandler);
+
+  /**
    * GET /api/v1/admin/companies/:companyId/projects
    * List company projects
    * Requires Platform Admin authentication

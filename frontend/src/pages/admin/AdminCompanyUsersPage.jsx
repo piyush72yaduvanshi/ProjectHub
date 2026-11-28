@@ -8,6 +8,7 @@ import { useParams, Link } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import CompanyUserDetailsModal from '../../components/admin/CompanyUserDetailsModal';
 import CompanyUserStatusModal from '../../components/admin/CompanyUserStatusModal';
+import CompanyUserRoleModal from '../../components/admin/CompanyUserRoleModal';
 import { adminCompanyService } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import {
@@ -24,6 +25,7 @@ import {
   PauseCircle,
   UserX,
   RotateCcw,
+  Shield,
   CheckCircle2,
   X,
 } from 'lucide-react';
@@ -81,6 +83,9 @@ export default function AdminCompanyUsersPage() {
     user: null,
     targetStatus: null,
   });
+
+  // User role assignment modal
+  const [roleModalUser, setRoleModalUser] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
 
   useEffect(() => {
@@ -196,6 +201,14 @@ export default function AdminCompanyUsersPage() {
     setStatusModalState({ isOpen: false, user: null, targetStatus: null });
     setSuccessMessage(
       `User "${updatedUser.name}" status updated to ${updatedUser.status}.`
+    );
+    await fetchCompanyUsers();
+  };
+
+  const handleRoleSuccess = async (updatedUser) => {
+    setRoleModalUser(null);
+    setSuccessMessage(
+      `Roles updated for "${updatedUser.name}".`
     );
     await fetchCompanyUsers();
   };
@@ -485,6 +498,16 @@ export default function AdminCompanyUsersPage() {
                       </td>
                       <td className="px-6 py-4 text-right">
                         <div className="inline-flex items-center gap-2">
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => setRoleModalUser(user)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition cursor-pointer"
+                            >
+                              <Shield className="w-3.5 h-3.5" />
+                              <span>Roles</span>
+                            </button>
+                          )}
                           {isSuperAdmin &&
                             getEligibleUserActions(user.status).map(
                               ({ label, targetStatus, Icon, className }) => (
@@ -567,6 +590,7 @@ export default function AdminCompanyUsersPage() {
         isOpen={Boolean(selectedUserId)}
         companyId={companyId}
         userId={selectedUserId}
+        availableRoles={roles}
         onClose={() => setSelectedUserId(null)}
         onStatusUpdated={fetchCompanyUsers}
       />
@@ -580,6 +604,15 @@ export default function AdminCompanyUsersPage() {
           setStatusModalState({ isOpen: false, user: null, targetStatus: null })
         }
         onSuccess={handleStatusSuccess}
+      />
+
+      <CompanyUserRoleModal
+        isOpen={Boolean(roleModalUser)}
+        companyId={companyId}
+        user={roleModalUser}
+        availableRoles={roles}
+        onClose={() => setRoleModalUser(null)}
+        onSuccess={handleRoleSuccess}
       />
     </AdminLayout>
   );
