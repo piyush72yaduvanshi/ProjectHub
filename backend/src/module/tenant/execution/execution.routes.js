@@ -1,0 +1,231 @@
+/**
+ * Tenant Execution & Task Management Routes (/api/v1/tenant/*)
+ */
+
+import { prisma } from '../../../config/prisma.js';
+import { successResponse, errorResponse } from '../../../utils/response.js';
+import {
+  createTenantAuditLog,
+  createTenantNotification,
+  requireTenantPermission,
+} from '../shared/tenant.helpers.js';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function handleErr(err, req, reply, fallback) {
+  req.log.error({ err }, fallback);
+  const status = err.statusCode || 500;
+  return reply
+    .code(status)
+    .send(errorResponse(err.code || 'INTERNAL_SERVER_ERROR', err.message || fallback));
+}
+
+export default async function tenantExecutionRoutes(fastify) {
+  // List tasks for a project
+  fastify.get(
+    '/projects/:projectId/tasks',
+    { preHandler: [fastify.authenticate, requireTenantPermission('tasks.read')] },
+    async (req, reply) => {
+      try {
+        const { projectId } = req.params;
+        const status = req.query?.status ? String(req.query.status).toUpperCase() : undefined;
+        const tasks = await prisma.task.findMany({
+          where: {
+            projectId,
+            companyId: req.user.companyId,
+            deletedAt: null,
+            ...(status ? { status } : {}),
+          },
+          orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
+          include: {
+            assignedTo: { select: { id: true, name: true, email: true } },
+            createdBy: { select: { id: true, name: true } },
+            subtasks: { select: { id: true, title: true, status: true } },
+            comments: {
+              orderBy: { createdAt: 'desc' },
+              take: 5,
+              include: { author: { select: { id: true, name: true } } },
+            },
+          },
+        });
+        return reply.code(200).send(successResponse({ tasks }, 'Tasks retrieved'));
+      } catch (err) {
+        return handleErr(err, req, reply, 'Failed to list tasks');
+      }
+    }
+  );
+
+  // Create task (supports subtasks & assignment notifications)
+  fastify.post(
+    '/projects/:projectId/tasks',
+    { preHandler: [fastify.authenticate, requireTenantPermission('tasks.manage')] },
+    async (req, reply) => {
+      try {
+        const { projectId } = req.params;
+        const {
+          title,
+          description = '',
+          priority = 'MEDIUM',
+          assignedToId = null,
+          parentTaskId = null,
+          estimatedMinutes = null,
+          dueDate = null,
+        } = req.body || {};
+
+        if (!title || String(title).trim().length < 2) {
+          return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'Task title is required'));
+        }
+
+        const project = await prisma.project.findFirst({
+          where: { id: projectId, companyId: req.user.companyId, deletedAt: null },
+        });
+        if (!project) return reply.code(404).send(errorResponse('NOT_FOUND', 'Project not found'));
+
+        const task = await prisma.$transaction(async (tx) => {
+          const created = await tx.task.create({
+            data: {
+              companyId: req.user.companyId,
+              projectId,
+              parentTaskId: parentTaskId && UUID_REGEX.test(parentTaskId) ? parentTaskId : null,
+              title: String(title).trim(),
+              description: description ? String(description).trim() : null,
+              status: 'TODO',
+              priority,
+              assignedToId: assignedToId && UUID_REGEX.test(assignedToId) ? assignedToId : null,
+              createdById: req.user.id,
+              estimatedMinutes: estimatedMinutes != null ? Number(estimatedMinutes) : null,
+              dueDate: dueDate ? new Date(dueDate) : null,
+            },
+            include: { assignedTo: { select: { id: true, name: true, email: true } } },
+          });
+
+          await tx.taskHistory.create({
+            data: {
+              companyId: req.user.companyId,
+              taskId: created.id,
+              actorId: req.user.id,
+              field: 'status',
+              oldValue: null,
+              newValue: 'TODO',
+            },
+          });
+
+          if (created.assignedToId && created.assignedToId !== req.user.id) {
+            await createTenantNotification(
+              {
+                companyId: req.user.companyId,
+                recipientId: created.assignedToId,
+                type: 'TASK_ASSIGNED',
+                priority: 'NORMAL',
+                title: `New task assigned: ${created.title}`,
+                message: `You were assigned a task in ${project.code}.`,
+                entityType: 'Task',
+                entityId: created.id,
+              },
+              tx
+            );
+          }
+
+          return created;
+        });
+
+        return reply.code(201).send(successResponse({ task }, 'Task created'));
+      } catch (err) {
+        return handleErr(err, req, reply, 'Failed to create task');
+      }
+    }
+  );
+
+  // Update task status / assignment / actual effort
+  fastify.patch(
+    '/tasks/:taskId',
+    { preHandler: [fastify.authenticate, requireTenantPermission('tasks.manage')] },
+    async (req, reply) => {
+      try {
+        const { taskId } = req.params;
+        const existing = await prisma.task.findFirst({
+          where: { id: taskId, companyId: req.user.companyId, deletedAt: null },
+        });
+        if (!existing) return reply.code(404).send(errorResponse('NOT_FOUND', 'Task not found'));
+
+        const { title, description, status, priority, assignedToId, actualMinutes, dueDate } = req.body || {};
+
+        const updated = await prisma.$transaction(async (tx) => {
+          const saved = await tx.task.update({
+            where: { id: taskId },
+            data: {
+              ...(title !== undefined ? { title: String(title).trim() } : {}),
+              ...(description !== undefined ? { description } : {}),
+              ...(status ? { status, completedAt: status === 'COMPLETED' ? new Date() : null } : {}),
+              ...(priority ? { priority } : {}),
+              ...(assignedToId !== undefined ? { assignedToId: assignedToId || null } : {}),
+              ...(actualMinutes !== undefined ? { actualMinutes: Number(actualMinutes) } : {}),
+              ...(dueDate !== undefined ? { dueDate: dueDate ? new Date(dueDate) : null } : {}),
+            },
+          });
+
+          await tx.taskHistory.create({
+            data: {
+              companyId: req.user.companyId,
+              taskId,
+              actorId: req.user.id,
+              field: 'status',
+              oldValue: existing.status,
+              newValue: saved.status,
+            },
+          });
+
+          await createTenantAuditLog(
+            {
+              companyId: req.user.companyId,
+              actorUserId: req.user.id,
+              action: 'TASK_UPDATED',
+              entityType: 'Task',
+              entityId: taskId,
+              newValues: { status: saved.status },
+            },
+            tx
+          );
+
+          return saved;
+        });
+
+        return reply.code(200).send(successResponse({ task: updated }, 'Task updated'));
+      } catch (err) {
+        return handleErr(err, req, reply, 'Failed to update task');
+      }
+    }
+  );
+
+  // Add comment to task
+  fastify.post(
+    '/tasks/:taskId/comments',
+    { preHandler: [fastify.authenticate, requireTenantPermission('tasks.read')] },
+    async (req, reply) => {
+      try {
+        const { taskId } = req.params;
+        const message = String(req.body?.message || '').trim();
+        if (!message) return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'Comment message required'));
+
+        const task = await prisma.task.findFirst({
+          where: { id: taskId, companyId: req.user.companyId, deletedAt: null },
+        });
+        if (!task) return reply.code(404).send(errorResponse('NOT_FOUND', 'Task not found'));
+
+        const comment = await prisma.taskComment.create({
+          data: {
+            companyId: req.user.companyId,
+            taskId,
+            authorId: req.user.id,
+            message,
+          },
+          include: { author: { select: { id: true, name: true } } },
+        });
+
+        return reply.code(201).send(successResponse({ comment }, 'Task comment added'));
+      } catch (err) {
+        return handleErr(err, req, reply, 'Failed to add task comment');
+      }
+    }
+  );
+}

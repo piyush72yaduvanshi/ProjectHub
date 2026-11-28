@@ -83,3 +83,91 @@ export const tenantBillingService = {
   downloadInvoiceHtml: (invoiceId) =>
     api.get(`/tenant/billing/invoices/${invoiceId}/download`, { responseType: 'text' }),
 };
+
+export const tenantProjectsService = {
+  dashboard: () => api.get('/tenant/projects/dashboard'),
+  list: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return api.get(`/tenant/projects${q ? `?${q}` : ''}`);
+  },
+  get: (id) => api.get(`/tenant/projects/${id}`),
+  create: (data) => api.post('/tenant/projects', data),
+  update: (id, data) => api.patch(`/tenant/projects/${id}`, data),
+  archive: (id) => api.post(`/tenant/projects/${id}/archive`),
+  restore: (id) => api.post(`/tenant/projects/${id}/restore`),
+  addMember: (id, data) => api.post(`/tenant/projects/${id}/members`, data),
+  transition: (id, data) => api.post(`/tenant/projects/${id}/transition`, data),
+  deliver: (id, data) => api.post(`/tenant/projects/${id}/delivery`, data),
+  addComment: (id, message) => api.post(`/tenant/projects/${id}/comments`, { message }),
+};
+
+export const tenantIntakeService = {
+  listClients: () => api.get('/tenant/clients'),
+  createClient: (data) => api.post('/tenant/clients', data),
+  list: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return api.get(`/tenant/intake${q ? `?${q}` : ''}`);
+  },
+  create: (data) => api.post('/tenant/intake', data),
+  review: (id, data) => api.patch(`/tenant/intake/${id}/review`, data),
+  convert: (id, data = {}) => api.post(`/tenant/intake/${id}/convert`, data),
+};
+
+export const tenantQuotationsService = {
+  list: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return api.get(`/tenant/quotations${q ? `?${q}` : ''}`);
+  },
+  create: (data) => api.post('/tenant/quotations', data),
+  update: (id, data) => api.patch(`/tenant/quotations/${id}`, data),
+  submit: (id) => api.post(`/tenant/quotations/${id}/submit`),
+  approve: (id) => api.post(`/tenant/quotations/${id}/approve`),
+  reject: (id, reason) => api.post(`/tenant/quotations/${id}/reject`, { reason }),
+  revise: (id) => api.post(`/tenant/quotations/${id}/revise`),
+  downloadHtml: (id) => api.get(`/tenant/quotations/${id}/pdf`, { responseType: 'text' }),
+};
+
+export const tenantLifecycleService = {
+  getStudy: (projectId) => api.get(`/tenant/projects/${projectId}/study`),
+  saveStudy: (projectId, data) => api.put(`/tenant/projects/${projectId}/study`, data),
+  approveStudy: (projectId, notes) => api.post(`/tenant/projects/${projectId}/study/approve`, { notes }),
+  getDocuments: (projectId) => api.get(`/tenant/projects/${projectId}/documents`),
+  createDocumentVersion: (projectId, data) =>
+    api.post(`/tenant/projects/${projectId}/documents/versions`, data),
+  verifyDocumentVersion: (projectId, versionId, decision) =>
+    api.post(`/tenant/projects/${projectId}/documents/versions/${versionId}/verify`, { decision }),
+  listDesigns: (projectId) => api.get(`/tenant/projects/${projectId}/designs`),
+  createDesign: (projectId, data) => api.post(`/tenant/projects/${projectId}/designs`, data),
+  reviewDesign: (designId, data) => api.post(`/tenant/designs/${designId}/review`, data),
+  listApprovals: () => api.get('/tenant/approvals'),
+  requestReview: (projectId, data) => api.post(`/tenant/projects/${projectId}/reviews`, data),
+  decideReview: (reviewId, data) => api.patch(`/tenant/reviews/${reviewId}`, data),
+  publishProject: (projectId, reason) => api.post(`/tenant/projects/${projectId}/publish`, { reason }),
+};
+
+export const tenantExecutionService = {
+  listTasks: (projectId, params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return api.get(`/tenant/projects/${projectId}/tasks${q ? `?${q}` : ''}`);
+  },
+  createTask: (projectId, data) => api.post(`/tenant/projects/${projectId}/tasks`, data),
+  updateTask: (taskId, data) => api.patch(`/tenant/tasks/${taskId}`, data),
+  addComment: (taskId, message) => api.post(`/tenant/tasks/${taskId}/comments`, { message }),
+};
+
+export const tenantQaService = {
+  getOverview: (projectId) => api.get(`/tenant/projects/${projectId}/qa`),
+  createTestCase: (projectId, data) => api.post(`/tenant/projects/${projectId}/test-cases`, data),
+  createTestRun: (projectId, data) => api.post(`/tenant/projects/${projectId}/test-runs`, data),
+  executeTestCase: (runId, data) => api.post(`/tenant/test-runs/${runId}/execute`, data),
+  createDefect: (projectId, data) => api.post(`/tenant/projects/${projectId}/defects`, data),
+  updateDefect: (defectId, data) => api.patch(`/tenant/defects/${defectId}`, data),
+  signoff: (projectId, data) => api.post(`/tenant/projects/${projectId}/qa-signoff`, data),
+};
+
+export const tenantFilesService = {
+  list: () => api.get('/tenant/files'),
+  upload: (data) => api.post('/tenant/files/upload', data),
+  downloadBlob: (fileId) => api.get(`/tenant/files/${fileId}/download`, { responseType: 'blob' }),
+  delete: (fileId) => api.delete(`/tenant/files/${fileId}`),
+};

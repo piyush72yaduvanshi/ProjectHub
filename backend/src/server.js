@@ -27,6 +27,14 @@ import {
   tenantNotificationRoutes,
 } from './module/tenant/sessions/sessions.routes.js';
 import tenantBillingRoutes from './module/tenant/billing/billing.routes.js';
+import tenantProjectRoutes from './module/tenant/projects/projects.routes.js';
+import { tenantClientRoutes, tenantIntakeRoutes } from './module/tenant/intake/intake.routes.js';
+import tenantQuotationRoutes from './module/tenant/quotations/quotations.routes.js';
+import tenantLifecycleRoutes from './module/tenant/lifecycle/lifecycle.routes.js';
+import tenantExecutionRoutes from './module/tenant/execution/execution.routes.js';
+import tenantQaRoutes from './module/tenant/qa/qa.routes.js';
+import tenantFileRoutes from './module/tenant/files/files.routes.js';
+import { ensurePhase4Permissions } from './module/tenant/shared/permissions.seed.js';
 import webhookRoutes from './module/billing/webhook.routes.js';
 import { startBillingJobScheduler } from './jobs/billingJobs.js';
 import adminAuthRoutes from './module/admin/auth/auth.routes.js';
@@ -84,6 +92,14 @@ await fastify.register(tenantTeamRoutes, { prefix: '/api/v1/tenant/teams' });
 await fastify.register(tenantSessionRoutes, { prefix: '/api/v1/tenant/sessions' });
 await fastify.register(tenantNotificationRoutes, { prefix: '/api/v1/tenant/notifications' });
 await fastify.register(tenantBillingRoutes, { prefix: '/api/v1/tenant/billing' });
+await fastify.register(tenantProjectRoutes, { prefix: '/api/v1/tenant/projects' });
+await fastify.register(tenantClientRoutes, { prefix: '/api/v1/tenant/clients' });
+await fastify.register(tenantIntakeRoutes, { prefix: '/api/v1/tenant/intake' });
+await fastify.register(tenantQuotationRoutes, { prefix: '/api/v1/tenant/quotations' });
+await fastify.register(tenantLifecycleRoutes, { prefix: '/api/v1/tenant' });
+await fastify.register(tenantExecutionRoutes, { prefix: '/api/v1/tenant' });
+await fastify.register(tenantQaRoutes, { prefix: '/api/v1/tenant' });
+await fastify.register(tenantFileRoutes, { prefix: '/api/v1/tenant/files' });
 await fastify.register(webhookRoutes, { prefix: '/api/v1/webhooks' });
 
 // ─── Register Admin Routes ──────────────────────────────────────────────────
@@ -113,6 +129,7 @@ fastify.addHook('onReady', async () => {
     await connectRedis();
     fastify.log.info('✅ Redis connected');
 
+    await ensurePhase4Permissions();
     startBillingJobScheduler();
   } catch (err) {
     fastify.log.error(err, '❌ Infrastructure connection error on boot');

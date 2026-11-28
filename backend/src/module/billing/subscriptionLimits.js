@@ -66,6 +66,16 @@ export async function checkCompanyLimit(companyId, metricCode, incrementBy = 1, 
     current = await db.team.count({ where: { companyId } });
   } else if (metricCode.toUpperCase() === 'MAX_DEPARTMENTS') {
     current = await db.department.count({ where: { companyId } });
+  } else if (metricCode.toUpperCase() === 'MAX_PROJECTS') {
+    current = await db.project.count({
+      where: { companyId, deletedAt: null, status: { not: 'ARCHIVED' } },
+    });
+  } else if (metricCode.toUpperCase() === 'MAX_STORAGE_BYTES') {
+    const agg = await db.fileAsset.aggregate({
+      _sum: { sizeBytes: true },
+      where: { companyId, deletedAt: null },
+    });
+    current = Number(agg._sum?.sizeBytes || 0);
   } else {
     const counter = await db.usageCounter.findFirst({
       where: { companyId, metric: metricCode },

@@ -1,0 +1,325 @@
+/**
+ * Centralized Project Lifecycle Transition Engine
+ * Enforces: INTAKE -> QUOTATION -> STUDY -> DOCUMENTATION -> DESIGN -> VERIFICATION -> PUBLISHED -> EXECUTION -> QA -> DELIVERED
+ */
+
+import { prisma } from '../../../config/prisma.js';
+import { createTenantAuditLog, createTenantNotification } from '../shared/tenant.helpers.js';
+
+export const LIFECYCLE_STAGES = [
+  'INTAKE',
+  'QUOTATION',
+  'STUDY',
+  'DOCUMENTATION',
+  'DESIGN',
+  'VERIFICATION',
+  'PUBLISHED',
+  'EXECUTION',
+  'QA',
+  'DELIVERED',
+];
+
+const STAGE_INDEX = Object.fromEntries(LIFECYCLE_STAGES.map((s, i) => [s, i]));
+
+const ALLOWED_BACKWARD_TRANSITIONS = {
+  VERIFICATION: ['DOCUMENTATION', 'DESIGN'],
+  QA: ['EXECUTION'],
+  DESIGN: ['DOCUMENTATION'],
+};
+
+function makeErr(message, statusCode = 400, code = 'INVALID_STAGE_TRANSITION') {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  err.code = code;
+  return err;
+}
+
+/**
+ * Validate gate prerequisites before entering `toStage`.
+ */
+export async function validateStageGate(project, toStage, metadata = {}, db = prisma) {
+  const fromIdx = STAGE_INDEX[project.stage];
+  const toIdx = STAGE_INDEX[toStage];
+
+  if (fromIdx === undefined || toIdx === undefined) {
+    throw makeErr(`Unknown lifecycle stage: ${toStage}`);
+  }
+  if (project.stage === toStage) {
+    throw makeErr(`Project is already in ${toStage} stage`, 409, 'STAGE_CONFLICT');
+  }
+
+  // Allow explicit backward revision transitions
+  const allowedBack = ALLOWED_BACKWARD_TRANSITIONS[project.stage] || [];
+  if (toIdx < fromIdx) {
+    if (!allowedBack.includes(toStage)) {
+      throw makeErr(
+        `Cannot move backward from ${project.stage} to ${toStage}`,
+        400,
+        'INVALID_STAGE_TRANSITION'
+      );
+    }
+    return { direction: 'BACKWARD' };
+  }
+
+  // Forward transitions must advance exactly one stage (no skipping mandatory stages)
+  if (toIdx !== fromIdx + 1) {
+    throw makeErr(
+      `Cannot skip stages from ${project.stage} to ${toStage}. Next required stage is ${LIFECYCLE_STAGES[fromIdx + 1]}.`,
+      400,
+      'STAGE_SKIP_NOT_ALLOWED'
+    );
+  }
+
+  // Gate checks per target stage
+  if (toStage === 'QUOTATION') {
+    if (!project.description && !project.clientId) {
+      throw makeErr('Project must have a description/scope or client before entering QUOTATION', 400, 'GATE_REQUIREMENT_UNMET');
+    }
+  } else if (toStage === 'STUDY') {
+    // Require an APPROVED quotation for this project or client
+    const approvedQuotation = await db.quotation.findFirst({
+      where: {
+        companyId: project.companyId,
+        status: 'APPROVED',
+        OR: [
+          ...(project.clientId ? [{ clientId: project.clientId }] : []),
+          { metadata: { path: ['projectId'], equals: project.id } },
+        ],
+      },
+      select: { id: true, quotationNo: true },
+    });
+    if (!approvedQuotation) {
+      throw makeErr(
+        'An APPROVED quotation is required before moving to STUDY stage',
+        400,
+        'QUOTATION_APPROVAL_REQUIRED'
+      );
+    }
+  } else if (toStage === 'DOCUMENTATION') {
+    const studyApproval = await db.projectReview.findFirst({
+      where: {
+        companyId: project.companyId,
+        projectId: project.id,
+        type: 'FINAL_VERIFICATION',
+        status: 'APPROVED',
+        reason: { contains: 'STUDY' },
+      },
+      select: { id: true },
+    });
+    const studyEvent = await db.projectEvent.findFirst({
+      where: { companyId: project.companyId, projectId: project.id, eventType: 'STUDY_APPROVED' },
+      select: { id: true },
+    });
+    if (!studyApproval && !studyEvent) {
+      throw makeErr(
+        'Study approval is required before moving to DOCUMENTATION',
+        400,
+        'STUDY_APPROVAL_REQUIRED'
+      );
+    }
+  } else if (toStage === 'DESIGN') {
+    const verifiedDoc = await db.projectDocument.findFirst({
+      where: {
+        companyId: project.companyId,
+        projectId: project.id,
+        deletedAt: null,
+        status: { in: ['VERIFIED', 'PUBLISHED', 'LOCKED'] },
+      },
+      select: { id: true },
+    });
+    if (!verifiedDoc) {
+      throw makeErr(
+        'Verified project documentation is required before moving to DESIGN',
+        400,
+        'DOCUMENT_APPROVAL_REQUIRED'
+      );
+    }
+  } else if (toStage === 'VERIFICATION') {
+    const approvedDesign = await db.design.findFirst({
+      where: {
+        companyId: project.companyId,
+        projectId: project.id,
+        status: 'APPROVED',
+      },
+      select: { id: true },
+    });
+    if (!approvedDesign) {
+      throw makeErr(
+        'At least one APPROVED design is required before moving to VERIFICATION',
+        400,
+        'DESIGN_APPROVAL_REQUIRED'
+      );
+    }
+  } else if (toStage === 'PUBLISHED') {
+    const approvedReview = await db.projectReview.findFirst({
+      where: {
+        companyId: project.companyId,
+        projectId: project.id,
+        status: 'APPROVED',
+      },
+      select: { id: true },
+    });
+    if (!approvedReview) {
+      throw makeErr(
+        'Verification approval is required before publishing the project',
+        400,
+        'VERIFICATION_APPROVAL_REQUIRED'
+      );
+    }
+  } else if (toStage === 'EXECUTION') {
+    if (project.stage !== 'PUBLISHED') {
+      throw makeErr('Project must be PUBLISHED before EXECUTION', 400, 'PUBLICATION_REQUIRED');
+    }
+  } else if (toStage === 'QA') {
+    const totalTasks = await db.task.count({
+      where: { companyId: project.companyId, projectId: project.id, deletedAt: null, status: { not: 'CANCELLED' } },
+    });
+    const incompleteTasks = await db.task.count({
+      where: {
+        companyId: project.companyId,
+        projectId: project.id,
+        deletedAt: null,
+        status: { notIn: ['COMPLETED', 'CANCELLED'] },
+      },
+    });
+    if (totalTasks === 0 || incompleteTasks > 0) {
+      throw makeErr(
+        `All execution tasks must be COMPLETED before entering QA (${incompleteTasks} remaining)`,
+        400,
+        'EXECUTION_TASKS_INCOMPLETE'
+      );
+    }
+  } else if (toStage === 'DELIVERED') {
+    const qaSignoff = await db.qASignoff.findFirst({
+      where: { companyId: project.companyId, projectId: project.id, status: 'APPROVED' },
+      select: { id: true },
+    });
+    if (!qaSignoff) {
+      throw makeErr('Approved QA Signoff is required before DELIVERY', 400, 'QA_SIGNOFF_REQUIRED');
+    }
+    const openDefects = await db.defect.count({
+      where: {
+        companyId: project.companyId,
+        projectId: project.id,
+        status: { notIn: ['VERIFIED', 'CLOSED'] },
+      },
+    });
+    if (openDefects > 0) {
+      throw makeErr(
+        `Cannot deliver project while ${openDefects} defect(s) remain unverified/open`,
+        400,
+        'OPEN_DEFECTS_BLOCK_DELIVERY'
+      );
+    }
+  }
+
+  return { direction: 'FORWARD', metadata };
+}
+
+/**
+ * Atomically transition a project to `toStage`, recording immutable ProjectStageHistory,
+ * ProjectEvent, AuditLog, and member Notifications.
+ */
+export async function transitionProjectStage({
+  companyId,
+  projectId,
+  actorUserId,
+  toStage,
+  reason = '',
+  metadata = {},
+  context = {},
+}) {
+  return prisma.$transaction(async (tx) => {
+    const project = await tx.project.findFirst({
+      where: { id: projectId, companyId, deletedAt: null },
+    });
+    if (!project) {
+      throw makeErr('Project not found', 404, 'NOT_FOUND');
+    }
+    if (project.status === 'ARCHIVED' || project.status === 'CANCELLED') {
+      throw makeErr(`Cannot transition an ${project.status} project`, 409, 'PROJECT_INACTIVE');
+    }
+
+    await validateStageGate(project, toStage, metadata, tx);
+
+    const now = new Date();
+    const updatedCount = await tx.project.updateMany({
+      where: { id: project.id, companyId, stage: project.stage },
+      data: {
+        stage: toStage,
+        ...(toStage === 'DELIVERED' ? { status: 'COMPLETED', completedAt: now } : {}),
+      },
+    });
+    if (updatedCount.count === 0) {
+      throw makeErr('Concurrent stage modification detected. Please retry.', 409, 'CONCURRENCY_CONFLICT');
+    }
+
+    const updatedProject = await tx.project.findUnique({ where: { id: project.id } });
+
+    const history = await tx.projectStageHistory.create({
+      data: {
+        companyId,
+        projectId: project.id,
+        fromStage: project.stage,
+        toStage,
+        changedById: actorUserId,
+        reason: reason || null,
+        metadata: metadata && Object.keys(metadata).length ? metadata : undefined,
+      },
+    });
+
+    await tx.projectEvent.create({
+      data: {
+        companyId,
+        projectId: project.id,
+        actorId: actorUserId,
+        eventType: toStage === 'PUBLISHED' ? 'PROJECT_PUBLISHED' : 'STAGE_TRANSITION',
+        title: `Stage changed: ${project.stage} -> ${toStage}`,
+        description: reason || null,
+        entityType: 'Project',
+        entityId: project.id,
+        metadata: { fromStage: project.stage, toStage, reason },
+      },
+    });
+
+    await createTenantAuditLog(
+      {
+        companyId,
+        actorUserId,
+        action: 'PROJECT_STAGE_CHANGED',
+        entityType: 'Project',
+        entityId: project.id,
+        oldValues: { stage: project.stage },
+        newValues: { stage: toStage, reason },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+        requestId: context.requestId,
+      },
+      tx
+    );
+
+    const members = await tx.projectMember.findMany({
+      where: { projectId: project.id, companyId, isActive: true },
+      select: { userId: true },
+    });
+    for (const m of members) {
+      if (m.userId !== actorUserId) {
+        await createTenantNotification(
+          {
+            companyId,
+            recipientId: m.userId,
+            type: 'PROJECT_STAGE_CHANGED',
+            priority: 'NORMAL',
+            title: `Project ${project.code} moved to ${toStage}`,
+            message: `${project.name} transitioned from ${project.stage} to ${toStage}.`,
+            entityType: 'Project',
+            entityId: project.id,
+          },
+          tx
+        );
+      }
+    }
+
+    return { project: updatedProject, history };
+  });
+}

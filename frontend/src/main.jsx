@@ -19,6 +19,13 @@ import TenantRolesPage from './pages/tenant/TenantRolesPage.jsx';
 import TenantTeamsPage from './pages/tenant/TenantTeamsPage.jsx';
 import TenantProfileSessionsPage from './pages/tenant/TenantProfileSessionsPage.jsx';
 import TenantBillingPage from './pages/tenant/TenantBillingPage.jsx';
+import TenantProjectDashboardPage from './pages/tenant/TenantProjectDashboardPage.jsx';
+import TenantProjectsPage from './pages/tenant/TenantProjectsPage.jsx';
+import TenantProjectWorkspacePage from './pages/tenant/TenantProjectWorkspacePage.jsx';
+import TenantIntakePage from './pages/tenant/TenantIntakePage.jsx';
+import TenantQuotationsPage from './pages/tenant/TenantQuotationsPage.jsx';
+import TenantApprovalsPage from './pages/tenant/TenantApprovalsPage.jsx';
+import TenantFilesPage from './pages/tenant/TenantFilesPage.jsx';
 
 // Admin Authentication
 import { AdminAuthProvider } from './context/AdminAuthContext.jsx';
@@ -86,6 +93,62 @@ createRoot(document.getElementById('root')).render(
               element={
                 <ProtectedRoute>
                   <TenantBillingPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/dashboard"
+              element={
+                <ProtectedRoute>
+                  <TenantProjectDashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/projects"
+              element={
+                <ProtectedRoute>
+                  <TenantProjectsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/projects/:id"
+              element={
+                <ProtectedRoute>
+                  <TenantProjectWorkspacePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/intake"
+              element={
+                <ProtectedRoute>
+                  <TenantIntakePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/quotations"
+              element={
+                <ProtectedRoute>
+                  <TenantQuotationsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/approvals"
+              element={
+                <ProtectedRoute>
+                  <TenantApprovalsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/files"
+              element={
+                <ProtectedRoute>
+                  <TenantFilesPage />
                 </ProtectedRoute>
               }
             />

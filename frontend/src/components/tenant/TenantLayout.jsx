@@ -16,6 +16,12 @@ import {
   Bell,
   Box,
   CreditCard,
+  LayoutDashboard,
+  FolderKanban,
+  Inbox,
+  FileSpreadsheet,
+  CheckSquare,
+  FolderOpen,
 } from 'lucide-react';
 
 export default function TenantLayout({ children }) {
@@ -57,6 +63,12 @@ export default function TenantLayout({ children }) {
   };
 
   const navItems = [
+    { name: 'Project Dashboard', path: '/workspace/dashboard', icon: LayoutDashboard },
+    { name: 'Projects', path: '/workspace/projects', icon: FolderKanban },
+    { name: 'Intake & Clients', path: '/workspace/intake', icon: Inbox },
+    { name: 'Quotations', path: '/workspace/quotations', icon: FileSpreadsheet },
+    { name: 'Approval Inbox', path: '/workspace/approvals', icon: CheckSquare },
+    { name: 'File Library', path: '/workspace/files', icon: FolderOpen },
     ...(hasPermission('users.read')
       ? [{ name: 'Users & Invitations', path: '/workspace/users', icon: Users }]
       : []),
