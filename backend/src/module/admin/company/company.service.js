@@ -19,6 +19,12 @@ const VALID_STATUSES = ['PENDING', 'ACTIVE', 'SUSPENDED', 'TRIAL', 'ARCHIVED', '
 // Valid sort fields (allowlist)
 const VALID_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'status'];
 
+// Valid UserStatus enum values from Prisma schema
+const VALID_USER_STATUSES = ['INVITED', 'ACTIVE', 'SUSPENDED', 'INACTIVE', 'DELETED'];
+
+// Valid user sort fields (allowlist)
+const VALID_USER_SORT_FIELDS = ['createdAt', 'name', 'email', 'status', 'lastLoginAt'];
+
 // Status transition rules
 const STATUS_TRANSITIONS = {
   PENDING: ['ACTIVE', 'CANCELLED'],
@@ -578,22 +584,44 @@ export async function restoreCompany(adminId, companyId, payload = {}, context =
 }
 
 /**
- * Get company users with pagination
+ * Get company users with pagination, search, role/status filters, and sorting
  * @param {string} companyId - Company UUID
- * @param {Object} query - Query params (page, limit)
- * @returns {Promise<Object>} Users with pagination
+ * @param {Object} query - Query params
+ * @returns {Promise<Object>} Company context, users, roles, and pagination
  */
-export async function getCompanyUsers(companyId, query) {
-  // Validate UUID format
+export async function getCompanyUsers(companyId, query = {}) {
   if (!UUID_REGEX.test(companyId)) {
-    throw new Error('Invalid company ID format');
+    const error = new Error('Invalid company ID format');
+    error.statusCode = 400;
+    error.code = 'INVALID_COMPANY_ID';
+    throw error;
   }
 
-  // Parse and validate pagination
-  const page = Math.max(1, parseInt(query.page) || 1);
-  const limit = Math.min(100, Math.max(1, parseInt(query.limit) || 10));
+  const page = Math.max(1, parseInt(query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(query.limit, 10) || 10));
+  const search = query.search ? String(query.search).trim() : null;
+  const role = query.role ? String(query.role).trim() : null;
 
-  // Check if company exists
+  let status = null;
+  if (query.status) {
+    const statusUpper = String(query.status).trim().toUpperCase();
+    if (!VALID_USER_STATUSES.includes(statusUpper)) {
+      const error = new Error(
+        `Invalid user status. Must be one of: ${VALID_USER_STATUSES.join(', ')}`
+      );
+      error.statusCode = 400;
+      error.code = 'VALIDATION_ERROR';
+      throw error;
+    }
+    status = statusUpper;
+  }
+
+  let sortBy = query.sortBy ? String(query.sortBy).trim() : 'createdAt';
+  if (!VALID_USER_SORT_FIELDS.includes(sortBy)) {
+    sortBy = 'createdAt';
+  }
+  const sortOrder = query.sortOrder === 'asc' ? 'asc' : 'desc';
+
   const company = await companyRepository.getCompanyById(companyId);
   if (!company) {
     const error = new Error('Company not found');
@@ -602,22 +630,100 @@ export async function getCompanyUsers(companyId, query) {
     throw error;
   }
 
-  // Get users
-  const { users, total } = await companyRepository.getCompanyUsers(companyId, {
-    page,
-    limit,
-  });
+  const { users: rawUsers, total, roles } = await companyRepository.getCompanyUsers(
+    companyId,
+    {
+      page,
+      limit,
+      search,
+      status,
+      role,
+      sortBy,
+      sortOrder,
+    }
+  );
 
-  // Calculate pagination metadata
+  const users = rawUsers.map(({ memberships = [], teamMemberships = [], ...rest }) => ({
+    ...rest,
+    roles: memberships.map((m) => m.role).filter(Boolean),
+    teams: teamMemberships.map((tm) => tm.team).filter(Boolean),
+  }));
+
   const totalPages = Math.ceil(total / limit);
 
   return {
+    company: {
+      id: company.id,
+      name: company.name,
+      slug: company.slug,
+      status: company.status,
+    },
     users,
+    roles: roles || [],
     pagination: {
       page,
       limit,
       total,
       totalPages,
+    },
+  };
+}
+
+/**
+ * Get individual company user details with strict tenant isolation
+ * @param {string} companyId - Company UUID
+ * @param {string} userId - User UUID
+ * @returns {Promise<Object>} Safe user details
+ */
+export async function getCompanyUserDetails(companyId, userId) {
+  if (!UUID_REGEX.test(companyId)) {
+    const error = new Error('Invalid company ID format');
+    error.statusCode = 400;
+    error.code = 'INVALID_COMPANY_ID';
+    throw error;
+  }
+
+  if (!UUID_REGEX.test(userId)) {
+    const error = new Error('Invalid user ID format');
+    error.statusCode = 400;
+    error.code = 'INVALID_USER_ID';
+    throw error;
+  }
+
+  const company = await companyRepository.getCompanyById(companyId);
+  if (!company) {
+    const error = new Error('Company not found');
+    error.statusCode = 404;
+    error.code = 'COMPANY_NOT_FOUND';
+    throw error;
+  }
+
+  const user = await companyRepository.getCompanyUserById(companyId, userId);
+  if (!user) {
+    const error = new Error('User not found in this company');
+    error.statusCode = 404;
+    error.code = 'USER_NOT_FOUND';
+    throw error;
+  }
+
+  const {
+    memberships = [],
+    teamMemberships = [],
+    projectMemberships = [],
+    _count,
+    ...userData
+  } = user;
+
+  return {
+    ...userData,
+    roles: memberships.map((m) => m.role).filter(Boolean),
+    teams: teamMemberships.map((tm) => tm.team).filter(Boolean),
+    projectSummary: {
+      totalProjects: _count?.projectMemberships ?? projectMemberships.length,
+      recentProjects: projectMemberships.map((pm) => ({
+        access: pm.access,
+        ...pm.project,
+      })),
     },
   };
 }

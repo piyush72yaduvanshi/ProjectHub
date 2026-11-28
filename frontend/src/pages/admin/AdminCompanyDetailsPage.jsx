@@ -339,6 +339,16 @@ export default function AdminCompanyDetailsPage() {
               )}
 
               {isSuperAdmin && (
+                <Link
+                  to={`/admin/companies/${company.id}/users`}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition"
+                >
+                  <Users className="w-4 h-4" />
+                  <span>View Users</span>
+                </Link>
+              )}
+
+              {isSuperAdmin && (
                 <button
                   type="button"
                   onClick={() => setIsEditModalOpen(true)}

@@ -370,20 +370,52 @@ export async function getCompanyArchiveBlockers(companyId, tx = prisma) {
 }
 
 /**
- * Get company users with pagination
+ * Get company users with pagination, search, filters, and sorting
  * @param {string} companyId - Company UUID
- * @param {Object} options - Pagination options
- * @returns {Promise<Object>} Users array and total count
+ * @param {Object} options - Query options
+ * @returns {Promise<Object>} Users array, total count, and available company roles
  */
-export async function getCompanyUsers(companyId, { page, limit }) {
+export async function getCompanyUsers(
+  companyId,
+  { page, limit, search, status, role, sortBy = 'createdAt', sortOrder = 'desc' }
+) {
   const skip = (page - 1) * limit;
 
-  const [users, total] = await Promise.all([
+  const where = {
+    companyId,
+    deletedAt: null,
+  };
+
+  if (status) {
+    where.status = status;
+  }
+
+  if (search) {
+    where.OR = [
+      { name: { contains: search, mode: 'insensitive' } },
+      { email: { contains: search, mode: 'insensitive' } },
+    ];
+  }
+
+  if (role) {
+    where.memberships = {
+      some: {
+        role: {
+          OR: [
+            { slug: { equals: role, mode: 'insensitive' } },
+            { name: { equals: role, mode: 'insensitive' } },
+          ],
+        },
+      },
+    };
+  }
+
+  const [users, total, roles] = await Promise.all([
     prisma.user.findMany({
-      where: { companyId },
+      where,
       skip,
       take: limit,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { [sortBy]: sortOrder },
       select: {
         id: true,
         name: true,
@@ -395,12 +427,143 @@ export async function getCompanyUsers(companyId, { page, limit }) {
         lastLoginAt: true,
         createdAt: true,
         updatedAt: true,
+        memberships: {
+          select: {
+            role: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
+            },
+          },
+        },
+        teamMemberships: {
+          select: {
+            team: {
+              select: {
+                id: true,
+                name: true,
+                department: {
+                  select: {
+                    id: true,
+                    name: true,
+                  },
+                },
+              },
+            },
+          },
+        },
       },
     }),
-    prisma.user.count({ where: { companyId } }),
+    prisma.user.count({ where }),
+    prisma.role.findMany({
+      where: { companyId, isActive: true },
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+      },
+    }),
   ]);
 
-  return { users, total };
+  return { users, total, roles };
+}
+
+/**
+ * Get a single company user by ID with strict tenant isolation
+ * Never selects sensitive authentication fields (passwordHash, tokens, etc.)
+ * @param {string} companyId - Company UUID
+ * @param {string} userId - User UUID
+ * @returns {Promise<Object|null>} Safe user details or null
+ */
+export async function getCompanyUserById(companyId, userId) {
+  return await prisma.user.findFirst({
+    where: {
+      id: userId,
+      companyId,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      companyId: true,
+      name: true,
+      email: true,
+      phone: true,
+      avatarUrl: true,
+      status: true,
+      scope: true,
+      emailVerifiedAt: true,
+      lastLoginAt: true,
+      createdAt: true,
+      updatedAt: true,
+      company: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          status: true,
+        },
+      },
+      manager: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+        },
+      },
+      memberships: {
+        select: {
+          role: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              description: true,
+            },
+          },
+        },
+      },
+      teamMemberships: {
+        select: {
+          team: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              department: {
+                select: {
+                  id: true,
+                  name: true,
+                  code: true,
+                },
+              },
+            },
+          },
+        },
+      },
+      projectMemberships: {
+        take: 10,
+        select: {
+          access: true,
+          project: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              status: true,
+            },
+          },
+        },
+      },
+      _count: {
+        select: {
+          projectMemberships: true,
+        },
+      },
+    },
+  });
 }
 
 /**

@@ -824,20 +824,20 @@ export default async function companyRoutes(fastify, options) {
 
   /**
    * GET /api/v1/admin/companies/:companyId/users
-   * List company users
-   * Requires Platform Admin authentication
+   * List company users with search, role/status filters, sorting, and pagination
+   * Requires Super Admin authentication and authorization
    */
   fastify.get('/:companyId/users', {
-    preHandler: [fastify.requireAdmin],
+    preHandler: [fastify.requireSuperAdmin],
     schema: {
       tags: ['Admin Companies'],
       summary: 'List company users',
-      description: 'Get paginated list of users belonging to a company',
+      description: 'Get paginated read-only directory of users belonging to a company (Super Admin only)',
       params: {
         type: 'object',
         required: ['companyId'],
         properties: {
-          companyId: { type: 'string', format: 'uuid', description: 'Company ID' },
+          companyId: { type: 'string', description: 'Company UUID' },
         },
       },
       querystring: {
@@ -845,6 +845,25 @@ export default async function companyRoutes(fastify, options) {
         properties: {
           page: { type: 'integer', minimum: 1, default: 1, description: 'Page number' },
           limit: { type: 'integer', minimum: 1, maximum: 100, default: 10, description: 'Items per page' },
+          search: { type: 'string', description: 'Search by user name or email' },
+          role: { type: 'string', description: 'Filter by role slug or name' },
+          status: {
+            type: 'string',
+            enum: ['INVITED', 'ACTIVE', 'SUSPENDED', 'INACTIVE', 'DELETED'],
+            description: 'Filter by user account status',
+          },
+          sortBy: {
+            type: 'string',
+            enum: ['createdAt', 'name', 'email', 'status', 'lastLoginAt'],
+            default: 'createdAt',
+            description: 'Sort field',
+          },
+          sortOrder: {
+            type: 'string',
+            enum: ['asc', 'desc'],
+            default: 'desc',
+            description: 'Sort order',
+          },
         },
       },
       response: {
@@ -857,6 +876,15 @@ export default async function companyRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
+                company: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    name: { type: 'string' },
+                    slug: { type: 'string' },
+                    status: { type: 'string' },
+                  },
+                },
                 users: {
                   type: 'array',
                   items: {
@@ -865,12 +893,19 @@ export default async function companyRoutes(fastify, options) {
                       id: { type: 'string' },
                       name: { type: 'string' },
                       email: { type: 'string' },
+                      phone: { type: ['string', 'null'] },
+                      avatarUrl: { type: ['string', 'null'] },
                       status: { type: 'string' },
                       scope: { type: 'string' },
+                      lastLoginAt: { type: ['string', 'null'], format: 'date-time' },
                       createdAt: { type: 'string', format: 'date-time' },
+                      updatedAt: { type: 'string', format: 'date-time' },
+                      roles: { type: 'array' },
+                      teams: { type: 'array' },
                     },
                   },
                 },
+                roles: { type: 'array' },
                 pagination: {
                   type: 'object',
                   properties: {
@@ -884,13 +919,137 @@ export default async function companyRoutes(fastify, options) {
             },
           },
         },
-        400: { description: 'Bad Request', type: 'object' },
-        404: { description: 'Company not found', type: 'object' },
-        401: { description: 'Unauthorized', type: 'object' },
-        500: { description: 'Internal server error', type: 'object' },
+        400: {
+          description: 'Bad Request',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        401: {
+          description: 'Unauthorized',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        403: {
+          description: 'Forbidden - Requires SUPER_ADMIN role',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        404: {
+          description: 'Company not found',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        500: {
+          description: 'Internal server error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
       },
     },
   }, companyController.listCompanyUsersHandler);
+
+  /**
+   * GET /api/v1/admin/companies/:companyId/users/:userId
+   * Get individual company user details
+   * Requires Super Admin authentication and authorization
+   */
+  fastify.get('/:companyId/users/:userId', {
+    preHandler: [fastify.requireSuperAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'Get company user details',
+      description: 'Get safe read-only details for a specific user belonging to a company (Super Admin only)',
+      params: {
+        type: 'object',
+        required: ['companyId', 'userId'],
+        properties: {
+          companyId: { type: 'string', description: 'Company UUID' },
+          userId: { type: 'string', description: 'User UUID' },
+        },
+      },
+      response: {
+        200: {
+          description: 'Company user details retrieved successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company user details retrieved successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                user: { type: 'object', additionalProperties: true },
+              },
+            },
+          },
+        },
+        400: {
+          description: 'Bad Request - Invalid ID format',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        401: {
+          description: 'Unauthorized',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        403: {
+          description: 'Forbidden - Requires SUPER_ADMIN role',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        404: {
+          description: 'Company or user not found',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        500: {
+          description: 'Internal server error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, companyController.getCompanyUserDetailsHandler);
 
   /**
    * GET /api/v1/admin/companies/:companyId/projects

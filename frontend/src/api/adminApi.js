@@ -182,6 +182,30 @@ export const adminCompanyService = {
     const response = await adminApi.post(`/admin/companies/${companyId}/restore`, payload);
     return response;
   },
+
+  /**
+   * Get paginated read-only users directory for a company (Super Admin only)
+   * @param {string} companyId - Company UUID
+   * @param {Object} [params] - { page, limit, search, role, status, sortBy, sortOrder }
+   * @returns {Promise<Object>}
+   */
+  listUsers: async (companyId, params = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    const url = `/admin/companies/${companyId}/users${queryString ? `?${queryString}` : ''}`;
+    const response = await adminApi.get(url);
+    return response;
+  },
+
+  /**
+   * Get individual company user details (Super Admin only)
+   * @param {string} companyId - Company UUID
+   * @param {string} userId - User UUID
+   * @returns {Promise<Object>}
+   */
+  getUserDetails: async (companyId, userId) => {
+    const response = await adminApi.get(`/admin/companies/${companyId}/users/${userId}`);
+    return response;
+  },
 };
 
 export default adminApi;

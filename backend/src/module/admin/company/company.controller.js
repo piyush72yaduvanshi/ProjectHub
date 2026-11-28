@@ -356,7 +356,7 @@ export async function restoreCompanyHandler(req, reply) {
 
 /**
  * GET /api/v1/admin/companies/:companyId/users
- * List company users with pagination
+ * List company users with pagination, search, role/status filters, and sorting
  */
 export async function listCompanyUsersHandler(req, reply) {
   try {
@@ -369,15 +369,22 @@ export async function listCompanyUsersHandler(req, reply) {
   } catch (error) {
     req.log.error({ error }, 'Failed to list company users');
 
-    // Handle not found
     if (error.statusCode === 404 || error.code === 'COMPANY_NOT_FOUND') {
       return reply.code(404).send(
         errorResponse('COMPANY_NOT_FOUND', 'Company not found')
       );
     }
 
-    // Handle invalid UUID
-    if (error.message && error.message.includes('Invalid company ID format')) {
+    if (error.code === 'VALIDATION_ERROR') {
+      return reply.code(400).send(
+        errorResponse('VALIDATION_ERROR', error.message)
+      );
+    }
+
+    if (
+      error.code === 'INVALID_COMPANY_ID' ||
+      (error.message && error.message.includes('Invalid company ID format'))
+    ) {
       return reply.code(400).send(
         errorResponse('INVALID_COMPANY_ID', 'Invalid company ID format')
       );
@@ -385,6 +392,51 @@ export async function listCompanyUsersHandler(req, reply) {
 
     return reply.code(500).send(
       errorResponse('INTERNAL_SERVER_ERROR', 'Failed to retrieve company users')
+    );
+  }
+}
+
+/**
+ * GET /api/v1/admin/companies/:companyId/users/:userId
+ * Get individual company user details
+ */
+export async function getCompanyUserDetailsHandler(req, reply) {
+  try {
+    const { companyId, userId } = req.params;
+    const user = await companyService.getCompanyUserDetails(companyId, userId);
+
+    return reply.code(200).send(
+      successResponse({ user }, 'Company user details retrieved successfully')
+    );
+  } catch (error) {
+    req.log.error({ error }, 'Failed to get company user details');
+
+    if (error.code === 'USER_NOT_FOUND') {
+      return reply.code(404).send(
+        errorResponse('USER_NOT_FOUND', 'User not found in this company')
+      );
+    }
+
+    if (error.statusCode === 404 || error.code === 'COMPANY_NOT_FOUND') {
+      return reply.code(404).send(
+        errorResponse('COMPANY_NOT_FOUND', 'Company not found')
+      );
+    }
+
+    if (error.code === 'INVALID_COMPANY_ID') {
+      return reply.code(400).send(
+        errorResponse('INVALID_COMPANY_ID', 'Invalid company ID format')
+      );
+    }
+
+    if (error.code === 'INVALID_USER_ID') {
+      return reply.code(400).send(
+        errorResponse('INVALID_USER_ID', 'Invalid user ID format')
+      );
+    }
+
+    return reply.code(500).send(
+      errorResponse('INTERNAL_SERVER_ERROR', 'Failed to retrieve company user details')
     );
   }
 }

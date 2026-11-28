@@ -15,6 +15,7 @@ import AdminLoginPage from './pages/admin/AdminLoginPage.jsx'
 import AdminDashboard from './pages/admin/AdminDashboard.jsx'
 import AdminCompaniesPage from './pages/admin/AdminCompaniesPage.jsx'
 import AdminCompanyDetailsPage from './pages/admin/AdminCompanyDetailsPage.jsx'
+import AdminCompanyUsersPage from './pages/admin/AdminCompanyUsersPage.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
@@ -51,6 +52,14 @@ createRoot(document.getElementById('root')).render(
             element={
               <AdminProtectedRoute>
                 <AdminCompanyDetailsPage />
+              </AdminProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/companies/:companyId/users"
+            element={
+              <AdminProtectedRoute>
+                <AdminCompanyUsersPage />
               </AdminProtectedRoute>
             }
           />
