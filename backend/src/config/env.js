@@ -28,6 +28,31 @@ const envSchema = z.object({
   // JWT
   JWT_SECRET: z.string().min(16, "JWT_SECRET must be at least 16 chars"),
   JWT_EXPIRES_IN: z.string().default("7d"),
+
+  // App URL (used in email links)
+  APP_URL: z.string().default("http://localhost:5173"),
+
+  // SMTP Email (optional in dev; required for live email delivery)
+  SMTP_HOST: z.string().optional().default(""),
+  SMTP_PORT: z.coerce.number().default(1025),
+  SMTP_SECURE: z
+    .string()
+    .default("false")
+    .transform((val) => val === "true"),
+  SMTP_USER: z.string().optional().default(""),
+  SMTP_PASS: z.string().optional().default(""),
+  SMTP_FROM: z.string().default("ProjectHub <no-reply@projecthub.local>"),
+
+  // Razorpay Payment Gateway (sandbox/live keys via env only)
+  RAZORPAY_KEY_ID: z.string().optional().default(""),
+  RAZORPAY_KEY_SECRET: z.string().optional().default(""),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(""),
+
+  // Platform GST / Billing Identity
+  PLATFORM_COMPANY_NAME: z.string().default("ProjectHub Technologies Pvt Ltd"),
+  PLATFORM_GSTIN: z.string().default("27AABCP1234F1Z5"),
+  PLATFORM_STATE_CODE: z.string().default("27"),
+  GST_DEFAULT_RATE: z.coerce.number().default(18),
 });
 
 const parsed = envSchema.safeParse(process.env);

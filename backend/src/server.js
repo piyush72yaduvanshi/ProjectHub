@@ -26,6 +26,9 @@ import {
   tenantSessionRoutes,
   tenantNotificationRoutes,
 } from './module/tenant/sessions/sessions.routes.js';
+import tenantBillingRoutes from './module/tenant/billing/billing.routes.js';
+import webhookRoutes from './module/billing/webhook.routes.js';
+import { startBillingJobScheduler } from './jobs/billingJobs.js';
 import adminAuthRoutes from './module/admin/auth/auth.routes.js';
 import adminDashboardRoutes from './module/admin/dashboard/dashboard.routes.js';
 import adminCompanyRoutes from './module/admin/company/company.routes.js';
@@ -80,6 +83,8 @@ await fastify.register(tenantRoleRoutes, { prefix: '/api/v1/tenant/roles' });
 await fastify.register(tenantTeamRoutes, { prefix: '/api/v1/tenant/teams' });
 await fastify.register(tenantSessionRoutes, { prefix: '/api/v1/tenant/sessions' });
 await fastify.register(tenantNotificationRoutes, { prefix: '/api/v1/tenant/notifications' });
+await fastify.register(tenantBillingRoutes, { prefix: '/api/v1/tenant/billing' });
+await fastify.register(webhookRoutes, { prefix: '/api/v1/webhooks' });
 
 // ─── Register Admin Routes ──────────────────────────────────────────────────
 await fastify.register(adminAuthRoutes, { prefix: '/api/v1/admin/auth' });
@@ -107,6 +112,8 @@ fastify.addHook('onReady', async () => {
 
     await connectRedis();
     fastify.log.info('✅ Redis connected');
+
+    startBillingJobScheduler();
   } catch (err) {
     fastify.log.error(err, '❌ Infrastructure connection error on boot');
   }

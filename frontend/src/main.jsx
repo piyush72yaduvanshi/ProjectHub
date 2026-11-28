@@ -18,6 +18,7 @@ import TenantUsersPage from './pages/tenant/TenantUsersPage.jsx';
 import TenantRolesPage from './pages/tenant/TenantRolesPage.jsx';
 import TenantTeamsPage from './pages/tenant/TenantTeamsPage.jsx';
 import TenantProfileSessionsPage from './pages/tenant/TenantProfileSessionsPage.jsx';
+import TenantBillingPage from './pages/tenant/TenantBillingPage.jsx';
 
 // Admin Authentication
 import { AdminAuthProvider } from './context/AdminAuthContext.jsx';
@@ -27,6 +28,9 @@ import AdminDashboard from './pages/admin/AdminDashboard.jsx';
 import AdminCompaniesPage from './pages/admin/AdminCompaniesPage.jsx';
 import AdminCompanyDetailsPage from './pages/admin/AdminCompanyDetailsPage.jsx';
 import AdminCompanyUsersPage from './pages/admin/AdminCompanyUsersPage.jsx';
+import AdminPlansPage from './pages/admin/AdminPlansPage.jsx';
+import AdminSubscriptionsPage from './pages/admin/AdminSubscriptionsPage.jsx';
+import AdminBillingPage from './pages/admin/AdminBillingPage.jsx';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
@@ -77,6 +81,14 @@ createRoot(document.getElementById('root')).render(
                 </ProtectedRoute>
               }
             />
+            <Route
+              path="/workspace/billing"
+              element={
+                <ProtectedRoute>
+                  <TenantBillingPage />
+                </ProtectedRoute>
+              }
+            />
 
             {/* Admin Routes */}
             <Route path="/admin/login" element={<AdminLoginPage />} />
@@ -109,6 +121,30 @@ createRoot(document.getElementById('root')).render(
               element={
                 <AdminProtectedRoute>
                   <AdminCompanyUsersPage />
+                </AdminProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/plans"
+              element={
+                <AdminProtectedRoute>
+                  <AdminPlansPage />
+                </AdminProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/subscriptions"
+              element={
+                <AdminProtectedRoute>
+                  <AdminSubscriptionsPage />
+                </AdminProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/billing"
+              element={
+                <AdminProtectedRoute>
+                  <AdminBillingPage />
                 </AdminProtectedRoute>
               }
             />

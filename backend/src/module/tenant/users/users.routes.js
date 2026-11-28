@@ -4,6 +4,7 @@
 
 import { prisma } from '../../../config/prisma.js';
 import { successResponse, errorResponse } from '../../../utils/response.js';
+import { sendSecurityAlertEmail } from '../../../utils/email.js';
 import {
   createTenantAuditLog,
   createTenantNotification,
@@ -439,6 +440,14 @@ export default async function tenantUserRoutes(fastify) {
 
           return user;
         });
+
+        void sendSecurityAlertEmail({
+          to: updated.email,
+          userName: updated.name,
+          title: `Account ${targetStatus === 'ACTIVE' ? 'Reactivated' : targetStatus}`,
+          message: `Your workspace account status was updated to ${targetStatus}.`,
+          idempotencyKey: `user-status:${updated.id}:${targetStatus}:${Date.now()}`,
+        }).catch(() => {});
 
         return reply.code(200).send(successResponse({ user: updated }, 'User status updated'));
       } catch (err) {

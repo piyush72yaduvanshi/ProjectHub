@@ -7,6 +7,8 @@
 import bcrypt from 'bcryptjs';
 import { prisma } from '../../../config/prisma.js';
 import { successResponse, errorResponse } from '../../../utils/response.js';
+import { sendInvitationEmail } from '../../../utils/email.js';
+import { checkCompanyLimit } from '../../billing/subscriptionLimits.js';
 import {
   generateOpaqueToken,
   hashOpaqueToken,
@@ -55,6 +57,16 @@ async function createSingleInvitation(companyId, invitedById, input, context = {
   }
 
   return await prisma.$transaction(async (tx) => {
+    const userLimit = await checkCompanyLimit(companyId, 'MAX_USERS', 1, tx);
+    if (!userLimit.allowed) {
+      const err = new Error(
+        `User limit reached (${userLimit.current}/${userLimit.limit}) for plan ${userLimit.planName || 'current plan'}. Upgrade your subscription to invite more users.`
+      );
+      err.statusCode = 403;
+      err.code = 'PLAN_LIMIT_EXCEEDED';
+      throw err;
+    }
+
     const existingUser = await tx.user.findFirst({
       where: { companyId, email, deletedAt: null },
       select: { id: true, status: true },
@@ -153,9 +165,28 @@ async function createSingleInvitation(companyId, invitedById, input, context = {
 
     return {
       invitation,
-      ...(process.env.NODE_ENV !== 'production' ? { devInviteToken: plainToken } : {}),
+      plainToken,
     };
   });
+
+  const company = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { name: true },
+  });
+
+  void sendInvitationEmail({
+    to: result.invitation.email,
+    inviteeName: result.invitation.name,
+    companyName: company?.name || 'ProjectHub Workspace',
+    inviteToken: result.plainToken,
+    expiresAt: result.invitation.expiresAt,
+    idempotencyKey: `invite:${result.invitation.id}`,
+  }).catch(() => {});
+
+  return {
+    invitation: result.invitation,
+    ...(process.env.NODE_ENV !== 'production' ? { devInviteToken: result.plainToken } : {}),
+  };
 }
 
 export default async function tenantInvitationRoutes(fastify) {

@@ -282,7 +282,7 @@ export default async function plansRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                plan: { type: 'object' },
+                plan: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -396,7 +396,7 @@ export default async function plansRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                plan: { type: 'object' },
+                plan: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -485,7 +485,7 @@ export default async function plansRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                plan: { type: 'object' },
+                plan: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -554,7 +554,7 @@ export default async function plansRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                plan: { type: 'object' },
+                plan: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -648,7 +648,7 @@ export default async function plansRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                planFeature: { type: 'object' },
+                planFeature: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -722,7 +722,7 @@ export default async function plansRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                planFeature: { type: 'object' },
+                planFeature: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -793,7 +793,7 @@ export default async function plansRoutes(fastify, options) {
               properties: {
                 limits: {
                   type: 'array',
-                  items: { type: 'object' },
+                  items: { type: 'object', additionalProperties: true },
                 },
               },
             },
@@ -895,7 +895,7 @@ export default async function plansRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                limit: { type: 'object' },
+                limit: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -1009,7 +1009,7 @@ export default async function plansRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                limit: { type: 'object' },
+                limit: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -1092,7 +1092,7 @@ export default async function plansRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                limit: { type: 'object' },
+                limit: { type: 'object', additionalProperties: true },
               },
             },
           },

@@ -65,3 +65,21 @@ export const tenantSessionsService = {
   listNotifications: () => api.get('/tenant/notifications'),
   markNotificationRead: (id) => api.patch(`/tenant/notifications/${id}/read`),
 };
+
+export const tenantBillingService = {
+  listPlans: () => api.get('/tenant/billing/plans'),
+  getOverview: () => api.get('/tenant/billing/overview'),
+  updateProfile: (data) => api.patch('/tenant/billing/profile', data),
+  subscribe: (data) => api.post('/tenant/billing/subscribe', data),
+  changePlan: (data) => api.post('/tenant/billing/change-plan', data),
+  verifyCheckout: (data) => api.post('/tenant/billing/checkout/verify', data),
+  sandboxSign: (orderId) => api.post('/tenant/billing/checkout/sandbox-sign', { orderId }),
+  cancel: (immediate = false) => api.post('/tenant/billing/cancel', { immediate }),
+  reactivate: () => api.post('/tenant/billing/reactivate'),
+  listInvoices: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return api.get(`/tenant/billing/invoices${q ? `?${q}` : ''}`);
+  },
+  downloadInvoiceHtml: (invoiceId) =>
+    api.get(`/tenant/billing/invoices/${invoiceId}/download`, { responseType: 'text' }),
+};

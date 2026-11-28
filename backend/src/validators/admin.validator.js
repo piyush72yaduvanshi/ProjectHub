@@ -488,8 +488,16 @@ export const createPlanLimitSchema = z.object({
     invalid_type_error: 'Invalid limit type',
   }),
   limitValue: z
-    .string({ required_error: 'Limit value is required' })
-    .refine((val) => !isNaN(BigInt(val)), 'Limit value must be a valid number')
+    .union([z.string(), z.number().int(), z.bigint()])
+    .transform((val) => String(val))
+    .refine((val) => {
+      try {
+        BigInt(val);
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'Limit value must be a valid number')
     .transform((val) => BigInt(val))
     .refine((val) => val > 0n, 'Limit value must be positive'),
   resetPeriod: z.string().max(50, 'Reset period must not exceed 50 characters').optional(),
@@ -579,16 +587,8 @@ export const changeSubscriptionStatusSchema = z.object({
  * List invoices query validation schema
  */
 export const listInvoicesQuerySchema = z.object({
-  page: z
-    .string()
-    .optional()
-    .transform((val) => (val ? parseInt(val, 10) : 1))
-    .pipe(z.number().int().min(1)),
-  limit: z
-    .string()
-    .optional()
-    .transform((val) => (val ? parseInt(val, 10) : 10))
-    .pipe(z.number().int().min(1).max(100)),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
   companyId: z
     .string()
     .uuid('Invalid companyId format')
@@ -632,16 +632,8 @@ export const invoiceStatusSchema = z.object({
  * List payments query validation schema
  */
 export const listPaymentsQuerySchema = z.object({
-  page: z
-    .string()
-    .optional()
-    .transform((val) => (val ? parseInt(val, 10) : 1))
-    .pipe(z.number().int().min(1)),
-  limit: z
-    .string()
-    .optional()
-    .transform((val) => (val ? parseInt(val, 10) : 10))
-    .pipe(z.number().int().min(1).max(100)),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
   companyId: z
     .string()
     .uuid('Invalid companyId format')

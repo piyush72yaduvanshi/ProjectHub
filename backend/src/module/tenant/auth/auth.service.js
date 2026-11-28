@@ -4,6 +4,8 @@
 
 import bcrypt from 'bcryptjs';
 import { prisma } from '../../../config/prisma.js';
+import { env } from '../../../config/env.js';
+import { sendPasswordResetEmail, sendSecurityAlertEmail } from '../../../utils/email.js';
 import {
   generateOpaqueToken,
   hashOpaqueToken,
@@ -540,11 +542,19 @@ export async function requestPasswordReset(emailInput, context = {}) {
     }
   });
 
+  void sendPasswordResetEmail({
+    to: user.email,
+    userName: user.name,
+    resetToken: plainToken,
+    expiresMinutes: 60,
+    idempotencyKey: `pw-reset:${user.id}:${tokenHash.slice(0, 12)}`,
+  }).catch(() => {});
+
   return {
     accepted: true,
     message: 'If an active account exists for this email, a reset link has been generated.',
     // Only returned in non-production for dev/Mailpit testing when no SMTP provider is configured
-    ...(process.env.NODE_ENV !== 'production' ? { devResetToken: plainToken } : {}),
+    ...(env.NODE_ENV !== 'production' ? { devResetToken: plainToken } : {}),
   };
 }
 
@@ -572,7 +582,7 @@ export async function resetPasswordWithToken(tokenInput, newPassword, context = 
     select: {
       id: true,
       userId: true,
-      user: { select: { id: true, companyId: true, status: true, deletedAt: true } },
+      user: { select: { id: true, name: true, email: true, companyId: true, status: true, deletedAt: true } },
     },
   });
 

@@ -15,6 +15,7 @@ import {
   LogOut,
   Bell,
   Box,
+  CreditCard,
 } from 'lucide-react';
 
 export default function TenantLayout({ children }) {
@@ -65,6 +66,7 @@ export default function TenantLayout({ children }) {
     ...(hasPermission('teams.read')
       ? [{ name: 'Teams & Departments', path: '/workspace/teams', icon: Layers }]
       : []),
+    { name: 'Billing & Plan', path: '/workspace/billing', icon: CreditCard },
     { name: 'Profile & Sessions', path: '/workspace/profile', icon: UserCircle },
   ];
 

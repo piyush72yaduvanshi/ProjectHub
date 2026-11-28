@@ -4,7 +4,7 @@
  */
 
 import * as usersRepository from './users.repository.js';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 
 // Valid UserStatus enum values from Prisma schema

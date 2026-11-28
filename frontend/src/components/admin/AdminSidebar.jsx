@@ -5,7 +5,14 @@
 
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, ShieldCheck, Building2 } from 'lucide-react';
+import {
+  LayoutDashboard,
+  ShieldCheck,
+  Building2,
+  Package,
+  Repeat,
+  CreditCard,
+} from 'lucide-react';
 
 export default function AdminSidebar() {
   const navItems = [
@@ -18,6 +25,21 @@ export default function AdminSidebar() {
       name: 'Companies',
       path: '/admin/companies',
       icon: Building2,
+    },
+    {
+      name: 'Plans & Limits',
+      path: '/admin/plans',
+      icon: Package,
+    },
+    {
+      name: 'Subscriptions',
+      path: '/admin/subscriptions',
+      icon: Repeat,
+    },
+    {
+      name: 'Billing & Revenue',
+      path: '/admin/billing',
+      icon: CreditCard,
     },
   ];
 

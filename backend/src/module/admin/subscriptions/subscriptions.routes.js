@@ -54,7 +54,7 @@ export default async function subscriptionsRoutes(fastify, options) {
               type: 'object',
               properties: {
                 subscriptions: { type: 'array' },
-                pagination: { type: 'object' },
+                pagination: { type: 'object', additionalProperties: true },
                 withinDays: { type: 'integer' },
               },
             },
@@ -218,7 +218,7 @@ export default async function subscriptionsRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                subscription: { type: 'object' },
+                subscription: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -312,7 +312,7 @@ export default async function subscriptionsRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                subscription: { type: 'object' },
+                subscription: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -434,7 +434,7 @@ export default async function subscriptionsRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                subscription: { type: 'object' },
+                subscription: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -514,7 +514,7 @@ export default async function subscriptionsRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                subscription: { type: 'object' },
+                subscription: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -594,7 +594,7 @@ export default async function subscriptionsRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                subscription: { type: 'object' },
+                subscription: { type: 'object', additionalProperties: true },
               },
             },
           },
@@ -663,7 +663,7 @@ export default async function subscriptionsRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                subscription: { type: 'object' },
+                subscription: { type: 'object', additionalProperties: true },
               },
             },
           },

@@ -248,4 +248,54 @@ export const adminCompanyService = {
   },
 };
 
+export const adminPlanService = {
+  list: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return adminApi.get(`/admin/plans${q ? `?${q}` : ''}`);
+  },
+  getDetails: (id) => adminApi.get(`/admin/plans/${id}`),
+  create: (data) => adminApi.post('/admin/plans', data),
+  update: (id, data) => adminApi.patch(`/admin/plans/${id}`, data),
+  changeStatus: (id, status) => adminApi.patch(`/admin/plans/${id}/status`, { status }),
+  delete: (id) => adminApi.delete(`/admin/plans/${id}`),
+  getLimits: (id) => adminApi.get(`/admin/plans/${id}/limits`),
+  createLimit: (id, data) => adminApi.post(`/admin/plans/${id}/limits`, data),
+};
+
+export const adminSubscriptionService = {
+  list: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return adminApi.get(`/admin/subscriptions${q ? `?${q}` : ''}`);
+  },
+  expiring: (withinDays = 7) => adminApi.get(`/admin/subscriptions/expiring?withinDays=${withinDays}`),
+  getDetails: (id) => adminApi.get(`/admin/subscriptions/${id}`),
+  create: (data) => adminApi.post('/admin/subscriptions', data),
+  changeStatus: (id, status) => adminApi.patch(`/admin/subscriptions/${id}/status`, { status }),
+  renew: (id) => adminApi.post(`/admin/subscriptions/${id}/renew`),
+};
+
+export const adminBillingService = {
+  listInvoices: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return adminApi.get(`/admin/billing/invoices${q ? `?${q}` : ''}`);
+  },
+  outstandingInvoices: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return adminApi.get(`/admin/billing/invoices/outstanding${q ? `?${q}` : ''}`);
+  },
+  updateInvoiceStatus: (id, status) => adminApi.patch(`/admin/billing/invoices/${id}/status`, { status }),
+  downloadInvoiceHtml: (id) =>
+    adminApi.get(`/admin/billing/invoices/${id}/download`, { responseType: 'text' }),
+  listPayments: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return adminApi.get(`/admin/billing/payments${q ? `?${q}` : ''}`);
+  },
+  refundPayment: (id, data) => adminApi.post(`/admin/billing/payments/${id}/refund`, data),
+  revenueAnalytics: (dateFrom, dateTo, groupBy = 'day') =>
+    adminApi.get(
+      `/admin/billing/revenue?dateFrom=${encodeURIComponent(dateFrom)}&dateTo=${encodeURIComponent(dateTo)}&groupBy=${groupBy}`
+    ),
+  runJobs: () => adminApi.post('/admin/billing/jobs/run'),
+};
+
 export default adminApi;

@@ -89,8 +89,9 @@ export async function createPlanHandler(req, reply) {
 
     // Handle Zod validation errors
     if (error.name === 'ZodError') {
+      const issues = error.issues || error.errors || [];
       return reply.code(400).send(
-        errorResponse('VALIDATION_ERROR', error.errors[0]?.message || 'Validation failed')
+        errorResponse('VALIDATION_ERROR', issues[0]?.message || 'Validation failed')
       );
     }
 
@@ -131,8 +132,9 @@ export async function updatePlanHandler(req, reply) {
 
     // Handle Zod validation errors
     if (error.name === 'ZodError') {
+      const issues = error.issues || error.errors || [];
       return reply.code(400).send(
-        errorResponse('VALIDATION_ERROR', error.errors[0]?.message || 'Validation failed')
+        errorResponse('VALIDATION_ERROR', issues[0]?.message || 'Validation failed')
       );
     }
 
@@ -292,8 +294,9 @@ export async function addPlanFeatureHandler(req, reply) {
 
     // Handle Zod validation errors
     if (error.name === 'ZodError') {
+      const issues = error.issues || error.errors || [];
       return reply.code(400).send(
-        errorResponse('VALIDATION_ERROR', error.errors[0]?.message || 'Validation failed')
+        errorResponse('VALIDATION_ERROR', issues[0]?.message || 'Validation failed')
       );
     }
 
@@ -428,8 +431,9 @@ export async function createPlanLimitHandler(req, reply) {
 
     // Handle Zod validation errors
     if (error.name === 'ZodError') {
+      const issues = error.issues || error.errors || [];
       return reply.code(400).send(
-        errorResponse('VALIDATION_ERROR', error.errors[0]?.message || 'Validation failed')
+        errorResponse('VALIDATION_ERROR', issues[0]?.message || 'Validation failed')
       );
     }
 
@@ -483,8 +487,9 @@ export async function updatePlanLimitHandler(req, reply) {
 
     // Handle Zod validation errors
     if (error.name === 'ZodError') {
+      const issues = error.issues || error.errors || [];
       return reply.code(400).send(
-        errorResponse('VALIDATION_ERROR', error.errors[0]?.message || 'Validation failed')
+        errorResponse('VALIDATION_ERROR', issues[0]?.message || 'Validation failed')
       );
     }
 

@@ -509,7 +509,10 @@ export async function createPlanLimit(adminId, planId, data, context) {
     userAgent: context.userAgent || null,
   });
 
-  return limit;
+  return {
+    ...limit,
+    limitValue: Number(limit.limitValue),
+  };
 }
 
 /**

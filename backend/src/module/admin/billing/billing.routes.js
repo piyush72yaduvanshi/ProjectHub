@@ -4,6 +4,10 @@
  */
 
 import * as billingController from './billing.controller.js';
+import { prisma } from '../../../config/prisma.js';
+import { renderInvoiceHtml } from '../../../utils/billingMath.js';
+import { runBillingLifecycleJobs } from '../../../jobs/billingJobs.js';
+import { successResponse, errorResponse } from '../../../utils/response.js';
 
 export default async function billingRoutes(fastify, options) {
   /**
@@ -50,7 +54,7 @@ export default async function billingRoutes(fastify, options) {
           properties: {
             success: { type: 'boolean', example: true },
             message: { type: 'string' },
-            data: { type: 'object' },
+            data: { type: 'object', additionalProperties: true },
           },
         },
       },
@@ -126,7 +130,7 @@ export default async function billingRoutes(fastify, options) {
           properties: {
             success: { type: 'boolean', example: true },
             message: { type: 'string' },
-            data: { type: 'object' },
+            data: { type: 'object', additionalProperties: true },
           },
         },
       },
@@ -162,7 +166,7 @@ export default async function billingRoutes(fastify, options) {
           properties: {
             success: { type: 'boolean', example: true },
             message: { type: 'string' },
-            data: { type: 'object' },
+            data: { type: 'object', additionalProperties: true },
           },
         },
         404: {
@@ -218,7 +222,7 @@ export default async function billingRoutes(fastify, options) {
           properties: {
             success: { type: 'boolean', example: true },
             message: { type: 'string' },
-            data: { type: 'object' },
+            data: { type: 'object', additionalProperties: true },
           },
         },
         404: {
@@ -312,7 +316,7 @@ export default async function billingRoutes(fastify, options) {
           properties: {
             success: { type: 'boolean', example: true },
             message: { type: 'string' },
-            data: { type: 'object' },
+            data: { type: 'object', additionalProperties: true },
           },
         },
       },
@@ -348,7 +352,7 @@ export default async function billingRoutes(fastify, options) {
           properties: {
             success: { type: 'boolean', example: true },
             message: { type: 'string' },
-            data: { type: 'object' },
+            data: { type: 'object', additionalProperties: true },
           },
         },
         404: {
@@ -414,7 +418,7 @@ export default async function billingRoutes(fastify, options) {
           properties: {
             success: { type: 'boolean', example: true },
             message: { type: 'string' },
-            data: { type: 'object' },
+            data: { type: 'object', additionalProperties: true },
           },
         },
         404: {
@@ -477,7 +481,7 @@ export default async function billingRoutes(fastify, options) {
           properties: {
             success: { type: 'boolean', example: true },
             message: { type: 'string' },
-            data: { type: 'object' },
+            data: { type: 'object', additionalProperties: true },
           },
         },
       },
@@ -524,11 +528,45 @@ export default async function billingRoutes(fastify, options) {
           properties: {
             success: { type: 'boolean', example: true },
             message: { type: 'string' },
-            data: { type: 'object' },
+            data: { type: 'object', additionalProperties: true },
           },
         },
       },
     },
     handler: billingController.getRevenueAnalyticsHandler,
+  });
+
+  /**
+   * Download GST Tax Invoice HTML (Super Admin / Admin)
+   */
+  fastify.get('/invoices/:id/download', {
+    preHandler: [fastify.requireAdmin],
+    handler: async (req, reply) => {
+      const { id } = req.params;
+      const invoice = await prisma.invoice.findUnique({
+        where: { id },
+        include: { items: true, company: { select: { id: true, name: true, email: true } } },
+      });
+      if (!invoice) {
+        return reply.code(404).send(errorResponse('NOT_FOUND', 'Invoice not found'));
+      }
+      const html = renderInvoiceHtml(invoice);
+      return reply
+        .header('Content-Type', 'text/html; charset=utf-8')
+        .header('Content-Disposition', `attachment; filename="${invoice.invoiceNumber || invoice.id}.html"`)
+        .code(200)
+        .send(html);
+    },
+  });
+
+  /**
+   * Manually trigger billing lifecycle jobs (Super Admin only)
+   */
+  fastify.post('/jobs/run', {
+    preHandler: [fastify.requireSuperAdmin],
+    handler: async (req, reply) => {
+      const summary = await runBillingLifecycleJobs();
+      return reply.code(200).send(successResponse({ summary }, 'Billing lifecycle jobs executed'));
+    },
   });
 }
