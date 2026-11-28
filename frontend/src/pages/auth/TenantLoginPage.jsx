@@ -5,10 +5,12 @@
 
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { Mail, Lock, ArrowRight, AlertCircle, Eye, EyeOff, Box } from 'lucide-react';
 
 export default function TenantLoginPage() {
   const navigate = useNavigate();
+  const { login } = useAuth();
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -25,10 +27,10 @@ export default function TenantLoginPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError(null);
 
-    // Basic validation
     if (!formData.email || !formData.password) {
       setError('Please fill in all fields');
       setLoading(false);
@@ -36,23 +38,14 @@ export default function TenantLoginPage() {
     }
 
     try {
-      // TODO: Replace with actual tenant login API call
-      console.log('Tenant Login attempt:', formData);
-      
-      // Simulated API call
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      
-      // TODO: Handle successful login
-      // - Store JWT token
-      // - Redirect to workspace dashboard
-      
-      alert('Tenant login API not yet implemented. This will redirect to workspace dashboard.');
-      
-      // For now, just clear form
-      setFormData({ email: '', password: '' });
+      const result = await login(formData.email.trim(), formData.password);
+      if (result.success) {
+        navigate('/workspace/users');
+      } else {
+        setError(result.error || 'Invalid email or password');
+      }
     } catch (err) {
-      console.error('Login error:', err);
-      setError(err.message || 'Invalid email or password');
+      setError(err?.message || 'Invalid email or password');
     } finally {
       setLoading(false);
     }
@@ -169,12 +162,12 @@ export default function TenantLoginPage() {
                 />
                 <span className="text-slate-600">Remember me</span>
               </label>
-              <a
-                href="#"
+              <Link
+                to="/forgot-password"
                 className="text-indigo-600 hover:text-indigo-700 font-medium transition"
               >
                 Forgot password?
-              </a>
+              </Link>
             </div>
 
             {/* Submit Button */}

@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import {
   Mail,
   Lock,
@@ -20,6 +21,7 @@ import {
 
 export default function TenantSignupPage() {
   const navigate = useNavigate();
+  const { signup } = useAuth();
   const [formData, setFormData] = useState({
     companyName: '',
     fullName: '',
@@ -81,31 +83,20 @@ export default function TenantSignupPage() {
     }
 
     try {
-      // TODO: Replace with actual tenant signup API call
-      console.log('Tenant Signup attempt:', {
-        companyName: formData.companyName,
-        fullName: formData.fullName,
-        email: formData.email,
+      const result = await signup({
+        companyName: formData.companyName.trim(),
+        fullName: formData.fullName.trim(),
+        email: formData.email.trim(),
+        password: formData.password,
       });
 
-      // Simulated API call
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-
-      // TODO: Handle successful signup
-      // - Create company workspace
-      // - Create admin user
-      // - Send verification email
-      // - Auto-login or redirect to verification page
-
-      alert(
-        'Tenant signup API not yet implemented. This will create workspace and redirect to onboarding.'
-      );
-
-      // For now, redirect to login
-      navigate('/login');
+      if (result.success) {
+        navigate('/workspace/users');
+      } else {
+        setError(result.error || 'Failed to create workspace. Please try again.');
+      }
     } catch (err) {
-      console.error('Signup error:', err);
-      setError(err.message || 'Failed to create workspace. Please try again.');
+      setError(err?.message || 'Failed to create workspace. Please try again.');
     } finally {
       setLoading(false);
     }

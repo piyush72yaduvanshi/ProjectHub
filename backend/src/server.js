@@ -15,6 +15,17 @@ import adminAuthPlugin from './plugins/adminAuth.js';
 
 // Routes
 import healthRoutes from './routes/health.js';
+import tenantAuthRoutes from './module/tenant/auth/auth.routes.js';
+import tenantInvitationRoutes, {
+  publicInvitationRoutes,
+} from './module/tenant/invitations/invitations.routes.js';
+import tenantUserRoutes from './module/tenant/users/users.routes.js';
+import tenantRoleRoutes from './module/tenant/roles/roles.routes.js';
+import tenantTeamRoutes from './module/tenant/teams/teams.routes.js';
+import {
+  tenantSessionRoutes,
+  tenantNotificationRoutes,
+} from './module/tenant/sessions/sessions.routes.js';
 import adminAuthRoutes from './module/admin/auth/auth.routes.js';
 import adminDashboardRoutes from './module/admin/dashboard/dashboard.routes.js';
 import adminCompanyRoutes from './module/admin/company/company.routes.js';
@@ -59,6 +70,16 @@ await fastify.register(adminAuthPlugin);
 
 // ─── Register Base Routes ───────────────────────────────────────────────────
 await fastify.register(healthRoutes, { prefix: '/api/v1' });
+
+// ─── Register Tenant Routes ─────────────────────────────────────────────────
+await fastify.register(tenantAuthRoutes, { prefix: '/api/v1/auth' });
+await fastify.register(publicInvitationRoutes, { prefix: '/api/v1/invitations' });
+await fastify.register(tenantInvitationRoutes, { prefix: '/api/v1/tenant/invitations' });
+await fastify.register(tenantUserRoutes, { prefix: '/api/v1/tenant/users' });
+await fastify.register(tenantRoleRoutes, { prefix: '/api/v1/tenant/roles' });
+await fastify.register(tenantTeamRoutes, { prefix: '/api/v1/tenant/teams' });
+await fastify.register(tenantSessionRoutes, { prefix: '/api/v1/tenant/sessions' });
+await fastify.register(tenantNotificationRoutes, { prefix: '/api/v1/tenant/notifications' });
 
 // ─── Register Admin Routes ──────────────────────────────────────────────────
 await fastify.register(adminAuthRoutes, { prefix: '/api/v1/admin/auth' });

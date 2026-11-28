@@ -1,70 +1,120 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import './index.css'
-import App from './App.jsx'
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import './index.css';
+import App from './App.jsx';
 
-// Tenant Authentication
-import TenantLoginPage from './pages/auth/TenantLoginPage.jsx'
-import TenantSignupPage from './pages/auth/TenantSignupPage.jsx'
+// Tenant Authentication & Workspace
+import { AuthProvider } from './context/AuthContext.jsx';
+import ProtectedRoute from './routes/ProtectedRoute.jsx';
+import TenantLoginPage from './pages/auth/TenantLoginPage.jsx';
+import TenantSignupPage from './pages/auth/TenantSignupPage.jsx';
+import {
+  ForgotPasswordPage,
+  ResetPasswordPage,
+  AcceptInvitationPage,
+} from './pages/auth/TenantPasswordRecoveryPages.jsx';
+import TenantUsersPage from './pages/tenant/TenantUsersPage.jsx';
+import TenantRolesPage from './pages/tenant/TenantRolesPage.jsx';
+import TenantTeamsPage from './pages/tenant/TenantTeamsPage.jsx';
+import TenantProfileSessionsPage from './pages/tenant/TenantProfileSessionsPage.jsx';
 
 // Admin Authentication
-import { AdminAuthProvider } from './context/AdminAuthContext.jsx'
-import AdminProtectedRoute from './routes/AdminProtectedRoute.jsx'
-import AdminLoginPage from './pages/admin/AdminLoginPage.jsx'
-import AdminDashboard from './pages/admin/AdminDashboard.jsx'
-import AdminCompaniesPage from './pages/admin/AdminCompaniesPage.jsx'
-import AdminCompanyDetailsPage from './pages/admin/AdminCompanyDetailsPage.jsx'
-import AdminCompanyUsersPage from './pages/admin/AdminCompanyUsersPage.jsx'
+import { AdminAuthProvider } from './context/AdminAuthContext.jsx';
+import AdminProtectedRoute from './routes/AdminProtectedRoute.jsx';
+import AdminLoginPage from './pages/admin/AdminLoginPage.jsx';
+import AdminDashboard from './pages/admin/AdminDashboard.jsx';
+import AdminCompaniesPage from './pages/admin/AdminCompaniesPage.jsx';
+import AdminCompanyDetailsPage from './pages/admin/AdminCompanyDetailsPage.jsx';
+import AdminCompanyUsersPage from './pages/admin/AdminCompanyUsersPage.jsx';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
-      <AdminAuthProvider>
-        <Routes>
-          {/* Landing Page */}
-          <Route path="/" element={<App />} />
+      <AuthProvider>
+        <AdminAuthProvider>
+          <Routes>
+            {/* Landing Page */}
+            <Route path="/" element={<App />} />
 
-          {/* Tenant Authentication Routes */}
-          <Route path="/login" element={<TenantLoginPage />} />
-          <Route path="/signup" element={<TenantSignupPage />} />
+            {/* Tenant Authentication Routes */}
+            <Route path="/login" element={<TenantLoginPage />} />
+            <Route path="/signup" element={<TenantSignupPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
 
-          {/* Admin Routes */}
-          <Route path="/admin/login" element={<AdminLoginPage />} />
-          <Route
-            path="/admin/dashboard"
-            element={
-              <AdminProtectedRoute>
-                <AdminDashboard />
-              </AdminProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/companies"
-            element={
-              <AdminProtectedRoute>
-                <AdminCompaniesPage />
-              </AdminProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/companies/:companyId"
-            element={
-              <AdminProtectedRoute>
-                <AdminCompanyDetailsPage />
-              </AdminProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/companies/:companyId/users"
-            element={
-              <AdminProtectedRoute>
-                <AdminCompanyUsersPage />
-              </AdminProtectedRoute>
-            }
-          />
-        </Routes>
-      </AdminAuthProvider>
+            {/* Tenant Workspace Routes */}
+            <Route
+              path="/workspace/users"
+              element={
+                <ProtectedRoute>
+                  <TenantUsersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/roles"
+              element={
+                <ProtectedRoute>
+                  <TenantRolesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/teams"
+              element={
+                <ProtectedRoute>
+                  <TenantTeamsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/profile"
+              element={
+                <ProtectedRoute>
+                  <TenantProfileSessionsPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Admin Routes */}
+            <Route path="/admin/login" element={<AdminLoginPage />} />
+            <Route
+              path="/admin/dashboard"
+              element={
+                <AdminProtectedRoute>
+                  <AdminDashboard />
+                </AdminProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/companies"
+              element={
+                <AdminProtectedRoute>
+                  <AdminCompaniesPage />
+                </AdminProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/companies/:companyId"
+              element={
+                <AdminProtectedRoute>
+                  <AdminCompanyDetailsPage />
+                </AdminProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/companies/:companyId/users"
+              element={
+                <AdminProtectedRoute>
+                  <AdminCompanyUsersPage />
+                </AdminProtectedRoute>
+              }
+            />
+          </Routes>
+        </AdminAuthProvider>
+      </AuthProvider>
     </BrowserRouter>
-  </StrictMode>,
-)
+  </StrictMode>
+);
