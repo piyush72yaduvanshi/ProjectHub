@@ -16,13 +16,17 @@ export async function getDashboardSummaryHandler(req, reply) {
     const [
       totalCompanies,
       activeCompanies,
+      suspendedCompanies,
+      pendingCompanies,
       totalUsers,
       totalProjects,
       activeSubscriptions,
     ] = await Promise.all([
-      prisma.company.count(),
-      prisma.company.count({ where: { status: 'ACTIVE' } }),
-      prisma.user.count(),
+      prisma.company.count({ where: { deletedAt: null } }),
+      prisma.company.count({ where: { status: 'ACTIVE', deletedAt: null } }),
+      prisma.company.count({ where: { status: 'SUSPENDED', deletedAt: null } }),
+      prisma.company.count({ where: { status: 'PENDING', deletedAt: null } }),
+      prisma.user.count({ where: { deletedAt: null } }),
       prisma.project.count(),
       prisma.subscription.count({ where: { status: 'ACTIVE' } }),
     ]);
@@ -30,16 +34,21 @@ export async function getDashboardSummaryHandler(req, reply) {
     const statistics = {
       totalCompanies,
       activeCompanies,
+      suspendedCompanies,
+      pendingCompanies,
       totalUsers,
       totalProjects,
       activeSubscriptions,
     };
 
     return reply.code(200).send(
-      successResponse('Dashboard summary retrieved successfully', {
-        statistics,
-        timestamp: new Date().toISOString(),
-      })
+      successResponse(
+        {
+          statistics,
+          timestamp: new Date().toISOString(),
+        },
+        'Dashboard summary retrieved successfully'
+      )
     );
   } catch (error) {
     req.log.error(error, 'Error fetching dashboard summary');

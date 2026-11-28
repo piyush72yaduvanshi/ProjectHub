@@ -43,6 +43,16 @@ export default async function dashboardRoutes(fastify, options) {
                       example: 18,
                       description: 'Number of active companies',
                     },
+                    suspendedCompanies: {
+                      type: 'number',
+                      example: 2,
+                      description: 'Number of suspended companies',
+                    },
+                    pendingCompanies: {
+                      type: 'number',
+                      example: 5,
+                      description: 'Number of pending companies',
+                    },
                     totalUsers: {
                       type: 'number',
                       example: 150,

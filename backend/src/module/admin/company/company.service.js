@@ -198,6 +198,7 @@ export async function createCompany(adminId, data, context = {}) {
         },
         ipAddress: context.ipAddress || null,
         userAgent: context.userAgent || null,
+        requestId: context.requestId || null,
       },
       tx
     );
@@ -307,6 +308,7 @@ export async function updateCompany(adminId, companyId, data, context = {}) {
         newValues: changedNewValues,
         ipAddress: context.ipAddress || null,
         userAgent: context.userAgent || null,
+        requestId: context.requestId || null,
       },
       tx
     );
@@ -407,6 +409,7 @@ export async function changeCompanyStatus(adminId, companyId, payload, context =
         },
         ipAddress: context.ipAddress || null,
         userAgent: context.userAgent || null,
+        requestId: context.requestId || null,
       },
       tx
     );
@@ -510,6 +513,7 @@ export async function archiveCompany(adminId, companyId, payload = {}, context =
         },
         ipAddress: context.ipAddress || null,
         userAgent: context.userAgent || null,
+        requestId: context.requestId || null,
       },
       tx
     );
@@ -586,6 +590,7 @@ export async function restoreCompany(adminId, companyId, payload = {}, context =
         },
         ipAddress: context.ipAddress || null,
         userAgent: context.userAgent || null,
+        requestId: context.requestId || null,
       },
       tx
     );
@@ -859,6 +864,7 @@ export async function changeCompanyUserStatus(
         },
         ipAddress: context.ipAddress || null,
         userAgent: context.userAgent || null,
+        requestId: context.requestId || null,
       },
       tx
     );
@@ -970,6 +976,7 @@ export async function assignCompanyUserRoles(
         },
         ipAddress: context.ipAddress || null,
         userAgent: context.userAgent || null,
+        requestId: context.requestId || null,
       },
       tx
     );

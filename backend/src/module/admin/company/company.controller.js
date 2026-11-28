@@ -77,6 +77,7 @@ export async function createCompanyHandler(req, reply) {
     const context = {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
+      requestId: req.id,
     };
 
     const company = await companyService.createCompany(adminId, req.body, context);
@@ -127,6 +128,7 @@ export async function updateCompanyHandler(req, reply) {
     const context = {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
+      requestId: req.id,
     };
 
     const company = await companyService.updateCompany(adminId, companyId, req.body, context);
@@ -199,6 +201,7 @@ export async function changeCompanyStatusHandler(req, reply) {
     const context = {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
+      requestId: req.id,
     };
 
     const company = await companyService.changeCompanyStatus(
@@ -309,6 +312,7 @@ export async function archiveCompanyHandler(req, reply) {
     const context = {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
+      requestId: req.id,
     };
 
     const company = await companyService.archiveCompany(
@@ -337,6 +341,7 @@ export async function restoreCompanyHandler(req, reply) {
     const context = {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
+      requestId: req.id,
     };
 
     const company = await companyService.restoreCompany(
@@ -452,6 +457,7 @@ export async function changeCompanyUserStatusHandler(req, reply) {
     const context = {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
+      requestId: req.id,
     };
 
     const user = await companyService.changeCompanyUserStatus(
@@ -528,6 +534,7 @@ export async function assignCompanyUserRolesHandler(req, reply) {
     const context = {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
+      requestId: req.id,
     };
 
     const user = await companyService.assignCompanyUserRoles(
