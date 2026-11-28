@@ -183,4 +183,64 @@ export async function tenantNotificationRoutes(fastify) {
         .send(errorResponse('INTERNAL_SERVER_ERROR', 'Failed to update notification'));
     }
   });
+
+  fastify.post('/read-all', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    try {
+      const res = await prisma.notification.updateMany({
+        where: { recipientId: req.user.id, companyId: req.user.companyId, readAt: null },
+        data: { readAt: new Date() },
+      });
+      return reply.code(200).send(successResponse({ markedCount: res.count }, 'All notifications marked as read'));
+    } catch (err) {
+      req.log.error({ err }, 'Failed to mark all notifications read');
+      return reply.code(500).send(errorResponse('INTERNAL_SERVER_ERROR', 'Failed to update notifications'));
+    }
+  });
+
+  fastify.get('/preferences', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    try {
+      const record = await prisma.userPreference.findUnique({ where: { userId: req.user.id } });
+      const prefs = record?.preferences && typeof record.preferences === 'object' ? record.preferences : {};
+      return reply.code(200).send(
+        successResponse(
+          {
+            preferences: {
+              emailNotifications: prefs.emailNotifications ?? true,
+              inAppNotifications: prefs.inAppNotifications ?? true,
+              digestEnabled: prefs.digestEnabled ?? false,
+            },
+          },
+          'Notification preferences retrieved'
+        )
+      );
+    } catch (err) {
+      req.log.error({ err }, 'Failed to load preferences');
+      return reply.code(500).send(errorResponse('INTERNAL_SERVER_ERROR', 'Failed to load preferences'));
+    }
+  });
+
+  fastify.patch('/preferences', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    try {
+      const { emailNotifications, inAppNotifications, digestEnabled } = req.body || {};
+      const existing = await prisma.userPreference.findUnique({ where: { userId: req.user.id } });
+      const current = existing?.preferences && typeof existing.preferences === 'object' ? existing.preferences : {};
+      const nextPrefs = {
+        emailNotifications: emailNotifications !== undefined ? Boolean(emailNotifications) : (current.emailNotifications ?? true),
+        inAppNotifications: inAppNotifications !== undefined ? Boolean(inAppNotifications) : (current.inAppNotifications ?? true),
+        digestEnabled: digestEnabled !== undefined ? Boolean(digestEnabled) : (current.digestEnabled ?? false),
+      };
+      await prisma.userPreference.upsert({
+        where: { userId: req.user.id },
+        update: { preferences: nextPrefs },
+        create: {
+          userId: req.user.id,
+          preferences: nextPrefs,
+        },
+      });
+      return reply.code(200).send(successResponse({ preferences: nextPrefs }, 'Preferences updated'));
+    } catch (err) {
+      req.log.error({ err }, 'Failed to update preferences');
+      return reply.code(500).send(errorResponse('INTERNAL_SERVER_ERROR', 'Failed to update preferences'));
+    }
+  });
 }

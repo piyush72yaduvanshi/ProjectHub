@@ -12,6 +12,7 @@ import {
   Package,
   Repeat,
   CreditCard,
+  Activity,
 } from 'lucide-react';
 
 export default function AdminSidebar() {
@@ -40,6 +41,11 @@ export default function AdminSidebar() {
       name: 'Billing & Revenue',
       path: '/admin/billing',
       icon: CreditCard,
+    },
+    {
+      name: 'Operations',
+      path: '/admin/operations',
+      icon: Activity,
     },
   ];
 

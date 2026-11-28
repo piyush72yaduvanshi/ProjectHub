@@ -22,6 +22,10 @@ import {
   FileSpreadsheet,
   CheckSquare,
   FolderOpen,
+  MessageSquare,
+  LifeBuoy,
+  Calendar,
+  KeyRound,
 } from 'lucide-react';
 
 export default function TenantLayout({ children }) {
@@ -69,6 +73,11 @@ export default function TenantLayout({ children }) {
     { name: 'Quotations', path: '/workspace/quotations', icon: FileSpreadsheet },
     { name: 'Approval Inbox', path: '/workspace/approvals', icon: CheckSquare },
     { name: 'File Library', path: '/workspace/files', icon: FolderOpen },
+    { name: 'Team Chat', path: '/workspace/chat', icon: MessageSquare },
+    { name: 'Support Desk', path: '/workspace/support', icon: LifeBuoy },
+    { name: 'Calendar', path: '/workspace/calendar', icon: Calendar },
+    { name: 'Notifications', path: '/workspace/notifications', icon: Bell },
+    { name: 'API & Webhooks', path: '/workspace/integrations', icon: KeyRound },
     ...(hasPermission('users.read')
       ? [{ name: 'Users & Invitations', path: '/workspace/users', icon: Users }]
       : []),

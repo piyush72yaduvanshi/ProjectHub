@@ -298,4 +298,10 @@ export const adminBillingService = {
   runJobs: () => adminApi.post('/admin/billing/jobs/run'),
 };
 
+export const adminOperationsService = {
+  getOverview: () => adminApi.get('/admin/operations/overview'),
+  listJobs: () => adminApi.get('/admin/operations/jobs'),
+  runJob: (jobName) => adminApi.post(`/admin/operations/jobs/${jobName}/run`),
+};
+
 export default adminApi;

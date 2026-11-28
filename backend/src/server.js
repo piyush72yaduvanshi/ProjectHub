@@ -35,6 +35,13 @@ import tenantExecutionRoutes from './module/tenant/execution/execution.routes.js
 import tenantQaRoutes from './module/tenant/qa/qa.routes.js';
 import tenantFileRoutes from './module/tenant/files/files.routes.js';
 import { ensurePhase4Permissions } from './module/tenant/shared/permissions.seed.js';
+import tenantChatRoutes from './module/tenant/chat/chat.routes.js';
+import tenantSupportRoutes from './module/tenant/support/support.routes.js';
+import tenantCalendarRoutes from './module/tenant/calendar/calendar.routes.js';
+import tenantIntegrationRoutes from './module/tenant/integrations/integrations.routes.js';
+import customerPortalRoutes from './module/customer/customer.routes.js';
+import platformOpsExtendedRoutes from './module/admin/operations/platformOps.routes.js';
+import { registerWsPlugin } from './module/realtime/wsHub.js';
 import webhookRoutes from './module/billing/webhook.routes.js';
 import { startBillingJobScheduler } from './jobs/billingJobs.js';
 import adminAuthRoutes from './module/admin/auth/auth.routes.js';
@@ -78,6 +85,7 @@ await fastify.register(sensiblePlugin);
 await fastify.register(swaggerPlugin);
 await fastify.register(authPlugin);
 await fastify.register(adminAuthPlugin);
+await registerWsPlugin(fastify);
 
 // ─── Register Base Routes ───────────────────────────────────────────────────
 await fastify.register(healthRoutes, { prefix: '/api/v1' });
@@ -100,6 +108,11 @@ await fastify.register(tenantLifecycleRoutes, { prefix: '/api/v1/tenant' });
 await fastify.register(tenantExecutionRoutes, { prefix: '/api/v1/tenant' });
 await fastify.register(tenantQaRoutes, { prefix: '/api/v1/tenant' });
 await fastify.register(tenantFileRoutes, { prefix: '/api/v1/tenant/files' });
+await fastify.register(tenantChatRoutes, { prefix: '/api/v1/tenant/chat' });
+await fastify.register(tenantSupportRoutes, { prefix: '/api/v1/tenant/support' });
+await fastify.register(tenantCalendarRoutes, { prefix: '/api/v1/tenant/calendar' });
+await fastify.register(tenantIntegrationRoutes, { prefix: '/api/v1/tenant/integrations' });
+await fastify.register(customerPortalRoutes, { prefix: '/api/v1/customer' });
 await fastify.register(webhookRoutes, { prefix: '/api/v1/webhooks' });
 
 // ─── Register Admin Routes ──────────────────────────────────────────────────
@@ -116,6 +129,7 @@ await fastify.register(adminProjectsRoutes, { prefix: '/api/v1/admin/projects' }
 await fastify.register(adminAuditRoutes, { prefix: '/api/v1/admin/audit' });
 await fastify.register(adminSettingsRoutes, { prefix: '/api/v1/admin/settings' });
 await fastify.register(adminOperationsRoutes, { prefix: '/api/v1/admin/operations' });
+await fastify.register(platformOpsExtendedRoutes, { prefix: '/api/v1/admin/operations' });
 
 // ─── Startup Hook: Connect Infrastructure ───────────────────────────────────
 fastify.addHook('onReady', async () => {

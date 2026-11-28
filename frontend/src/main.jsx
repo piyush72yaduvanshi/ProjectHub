@@ -26,6 +26,12 @@ import TenantIntakePage from './pages/tenant/TenantIntakePage.jsx';
 import TenantQuotationsPage from './pages/tenant/TenantQuotationsPage.jsx';
 import TenantApprovalsPage from './pages/tenant/TenantApprovalsPage.jsx';
 import TenantFilesPage from './pages/tenant/TenantFilesPage.jsx';
+import TenantChatPage from './pages/tenant/TenantChatPage.jsx';
+import TenantSupportPage from './pages/tenant/TenantSupportPage.jsx';
+import TenantCalendarPage from './pages/tenant/TenantCalendarPage.jsx';
+import TenantNotificationsPage from './pages/tenant/TenantNotificationsPage.jsx';
+import TenantIntegrationsPage from './pages/tenant/TenantIntegrationsPage.jsx';
+import CustomerPortalPage from './pages/customer/CustomerPortalPage.jsx';
 
 // Admin Authentication
 import { AdminAuthProvider } from './context/AdminAuthContext.jsx';
@@ -38,6 +44,7 @@ import AdminCompanyUsersPage from './pages/admin/AdminCompanyUsersPage.jsx';
 import AdminPlansPage from './pages/admin/AdminPlansPage.jsx';
 import AdminSubscriptionsPage from './pages/admin/AdminSubscriptionsPage.jsx';
 import AdminBillingPage from './pages/admin/AdminBillingPage.jsx';
+import AdminOperationsPage from './pages/admin/AdminOperationsPage.jsx';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
@@ -152,6 +159,47 @@ createRoot(document.getElementById('root')).render(
                 </ProtectedRoute>
               }
             />
+            <Route
+              path="/workspace/chat"
+              element={
+                <ProtectedRoute>
+                  <TenantChatPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/support"
+              element={
+                <ProtectedRoute>
+                  <TenantSupportPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/calendar"
+              element={
+                <ProtectedRoute>
+                  <TenantCalendarPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/notifications"
+              element={
+                <ProtectedRoute>
+                  <TenantNotificationsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workspace/integrations"
+              element={
+                <ProtectedRoute>
+                  <TenantIntegrationsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="/customer" element={<CustomerPortalPage />} />
 
             {/* Admin Routes */}
             <Route path="/admin/login" element={<AdminLoginPage />} />
@@ -208,6 +256,14 @@ createRoot(document.getElementById('root')).render(
               element={
                 <AdminProtectedRoute>
                   <AdminBillingPage />
+                </AdminProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/operations"
+              element={
+                <AdminProtectedRoute>
+                  <AdminOperationsPage />
                 </AdminProtectedRoute>
               }
             />

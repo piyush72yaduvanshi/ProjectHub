@@ -35,6 +35,16 @@ export const PHASE4_PERMISSIONS = [
   ['files.read', 'files', 'read', 'View and download project files'],
   ['files.upload', 'files', 'upload', 'Upload project files'],
   ['files.delete', 'files', 'delete', 'Delete project files'],
+  ['chat.read', 'chat', 'read', 'View conversations and messages'],
+  ['chat.send', 'chat', 'send', 'Create conversations and send messages'],
+  ['support.read', 'support', 'read', 'View support tickets'],
+  ['support.manage', 'support', 'manage', 'Create, assign, and resolve support tickets'],
+  ['calendar.read', 'calendar', 'read', 'View calendar events'],
+  ['calendar.manage', 'calendar', 'manage', 'Create and update calendar events'],
+  ['customers.manage', 'customers', 'manage', 'Invite and manage customer portal accounts'],
+  ['apikeys.manage', 'apikeys', 'manage', 'Create, rotate, and revoke API keys'],
+  ['webhooks.manage', 'webhooks', 'manage', 'Manage outgoing webhooks'],
+  ['automation.manage', 'automation', 'manage', 'Manage workflow automation rules'],
 ];
 
 export async function ensurePhase4Permissions() {

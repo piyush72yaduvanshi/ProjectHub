@@ -171,3 +171,78 @@ export const tenantFilesService = {
   downloadBlob: (fileId) => api.get(`/tenant/files/${fileId}/download`, { responseType: 'blob' }),
   delete: (fileId) => api.delete(`/tenant/files/${fileId}`),
 };
+
+export const tenantChatService = {
+  listConversations: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return api.get(`/tenant/chat/conversations${q ? `?${q}` : ''}`);
+  },
+  createConversation: (data) => api.post('/tenant/chat/conversations', data),
+  listMessages: (convId, params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return api.get(`/tenant/chat/conversations/${convId}/messages${q ? `?${q}` : ''}`);
+  },
+  sendMessage: (convId, data) => api.post(`/tenant/chat/conversations/${convId}/messages`, data),
+  editMessage: (msgId, body) => api.patch(`/tenant/chat/messages/${msgId}`, { body }),
+  deleteMessage: (msgId) => api.delete(`/tenant/chat/messages/${msgId}`),
+  toggleReaction: (msgId, emoji) => api.post(`/tenant/chat/messages/${msgId}/reactions`, { emoji }),
+  archiveConversation: (convId) => api.post(`/tenant/chat/conversations/${convId}/archive`),
+};
+
+export const tenantSupportService = {
+  dashboard: () => api.get('/tenant/support/dashboard'),
+  listTickets: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return api.get(`/tenant/support/tickets${q ? `?${q}` : ''}`);
+  },
+  createTicket: (data) => api.post('/tenant/support/tickets', data),
+  updateTicket: (id, data) => api.patch(`/tenant/support/tickets/${id}`, data),
+  addComment: (id, data) => api.post(`/tenant/support/tickets/${id}/comments`, data),
+};
+
+export const tenantCalendarService = {
+  listEvents: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return api.get(`/tenant/calendar/events${q ? `?${q}` : ''}`);
+  },
+  createEvent: (data) => api.post('/tenant/calendar/events', data),
+  cancelEvent: (id) => api.post(`/tenant/calendar/events/${id}/cancel`),
+};
+
+export const tenantNotificationCenterService = {
+  list: () => api.get('/tenant/notifications'),
+  markRead: (id) => api.patch(`/tenant/notifications/${id}/read`),
+  markAllRead: () => api.post('/tenant/notifications/read-all'),
+  getPreferences: () => api.get('/tenant/notifications/preferences'),
+  updatePreferences: (data) => api.patch('/tenant/notifications/preferences', data),
+};
+
+export const tenantIntegrationsService = {
+  listApiKeys: () => api.get('/tenant/integrations/api-keys'),
+  createApiKey: (data) => api.post('/tenant/integrations/api-keys', data),
+  revokeApiKey: (id) => api.post(`/tenant/integrations/api-keys/${id}/revoke`),
+  listWebhooks: () => api.get('/tenant/integrations/webhooks'),
+  createWebhook: (data) => api.post('/tenant/integrations/webhooks', data),
+  toggleWebhook: (id) => api.patch(`/tenant/integrations/webhooks/${id}/toggle`),
+  listAutomation: () => api.get('/tenant/integrations/automation'),
+  createAutomation: (data) => api.post('/tenant/integrations/automation', data),
+  executeAutomation: (id) => api.post(`/tenant/integrations/automation/${id}/execute`, {}),
+};
+
+export const customerPortalApi = {
+  inviteCustomer: (data) => api.post('/customer/invite', data),
+  activate: (token, password) => api.post('/customer/activate', { token, password }),
+  login: (email, password) => api.post('/customer/login', { email, password }),
+  getMe: (custToken) =>
+    api.get('/customer/me', { headers: { Authorization: `Bearer ${custToken}` } }),
+  listProjects: (custToken) =>
+    api.get('/customer/projects', { headers: { Authorization: `Bearer ${custToken}` } }),
+  listQuotations: (custToken) =>
+    api.get('/customer/quotations', { headers: { Authorization: `Bearer ${custToken}` } }),
+  respondQuotation: (custToken, id, decision) =>
+    api.post(`/customer/quotations/${id}/respond`, { decision }, { headers: { Authorization: `Bearer ${custToken}` } }),
+  listTickets: (custToken) =>
+    api.get('/customer/tickets', { headers: { Authorization: `Bearer ${custToken}` } }),
+  createTicket: (custToken, data) =>
+    api.post('/customer/tickets', data, { headers: { Authorization: `Bearer ${custToken}` } }),
+};

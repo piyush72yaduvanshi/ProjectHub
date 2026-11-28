@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../../../config/env.js';
 import { prisma } from '../../../config/prisma.js';
+import { emitToUser } from '../../realtime/wsHub.js';
 
 /**
  * Generate cryptographically secure random token (hex) and its SHA-256 hash
@@ -139,6 +140,10 @@ export async function createTenantNotification(
       sentAt: new Date(),
     },
   });
+
+  if (!tx) {
+    emitToUser(companyId, recipientId, 'notification:new', { notification });
+  }
 
   return notification;
 }

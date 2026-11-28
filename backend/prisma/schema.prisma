@@ -3504,3 +3504,346 @@ model PlatformSettings {
   @@index([isActive])
   @@map("platform_settings")
 }
+
+
+// ============================================================================
+// PHASE 5 ADDITIVE MODELS (Chat, Customer Portal, Support, Calendar, API/Webhooks, Automation, Jobs)
+// ============================================================================
+
+enum ConversationType {
+  DIRECT
+  GROUP
+  TEAM
+  PROJECT
+  CHANNEL
+}
+
+enum TicketStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  WAITING_FOR_CUSTOMER
+  WAITING_FOR_INTERNAL_TEAM
+  RESOLVED
+  CLOSED
+  REOPENED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model Conversation {
+  id          String           @id @default(uuid()) @db.Uuid
+  companyId   String           @db.Uuid
+  type        ConversationType @default(GROUP)
+  name        String?
+  description String?
+  projectId   String?          @db.Uuid
+  teamId      String?          @db.Uuid
+  createdById String           @db.Uuid
+  isArchived  Boolean          @default(false)
+  lastMessageAt DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  participants ConversationParticipant[]
+  messages     ConversationMessage[]
+
+  @@index([companyId, isArchived])
+  @@index([companyId, projectId])
+  @@map("conversations")
+}
+
+model ConversationParticipant {
+  id             String       @id @default(uuid()) @db.Uuid
+  companyId      String       @db.Uuid
+  conversationId String       @db.Uuid
+  userId         String       @db.Uuid
+  role           String       @default("MEMBER")
+  lastReadAt     DateTime?
+  joinedAt       DateTime     @default(now())
+  leftAt         DateTime?
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([companyId, userId])
+  @@map("conversation_participants")
+}
+
+model ConversationMessage {
+  id             String       @id @default(uuid()) @db.Uuid
+  companyId      String       @db.Uuid
+  conversationId String       @db.Uuid
+  senderId       String       @db.Uuid
+  body           String
+  replyToId      String?      @db.Uuid
+  attachments    Json?
+  reactions      Json?
+  mentions       Json?
+  isPinned       Boolean      @default(false)
+  editedAt       DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, conversationId, createdAt])
+  @@index([senderId])
+  @@map("conversation_messages")
+}
+
+model CustomerAccount {
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @db.Uuid
+  clientId       String    @db.Uuid
+  name           String
+  email          String    @unique
+  passwordHash   String?
+  status         String    @default("INVITED")
+  inviteTokenHash String?
+  inviteExpiresAt DateTime?
+  resetTokenHash  String?
+  resetExpiresAt  DateTime?
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  sessions       CustomerSession[]
+
+  @@index([companyId, clientId])
+  @@map("customer_accounts")
+}
+
+model CustomerSession {
+  id               String          @id @default(uuid()) @db.Uuid
+  customerId       String          @db.Uuid
+  companyId        String          @db.Uuid
+  refreshTokenHash String
+  revokedAt        DateTime?
+  expiresAt        DateTime
+  createdAt        DateTime        @default(now())
+
+  customer         CustomerAccount @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@map("customer_sessions")
+}
+
+model SupportTicket {
+  id             String         @id @default(uuid()) @db.Uuid
+  companyId      String         @db.Uuid
+  ticketNumber   String
+  subject        String
+  description    String
+  category       String         @default("GENERAL")
+  priority       TicketPriority @default(MEDIUM)
+  severity       String         @default("NORMAL")
+  status         TicketStatus   @default(OPEN)
+  projectId      String?        @db.Uuid
+  reporterUserId String?        @db.Uuid
+  reporterCustomerId String?    @db.Uuid
+  assigneeId     String?        @db.Uuid
+  dueAt          DateTime?
+  resolvedAt     DateTime?
+  closedAt       DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  comments       SupportTicketComment[]
+  history        SupportTicketHistory[]
+
+  @@unique([companyId, ticketNumber])
+  @@index([companyId, status])
+  @@index([companyId, assigneeId])
+  @@index([reporterCustomerId])
+  @@map("support_tickets")
+}
+
+model SupportTicketComment {
+  id               String        @id @default(uuid()) @db.Uuid
+  companyId        String        @db.Uuid
+  ticketId         String        @db.Uuid
+  authorUserId     String?       @db.Uuid
+  authorCustomerId String?       @db.Uuid
+  authorName       String
+  body             String
+  isInternal       Boolean       @default(false)
+  attachments      Json?
+  createdAt        DateTime      @default(now())
+
+  ticket           SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_comments")
+}
+
+model SupportTicketHistory {
+  id        String        @id @default(uuid()) @db.Uuid
+  companyId String        @db.Uuid
+  ticketId  String        @db.Uuid
+  actorName String
+  field     String
+  oldValue  String?
+  newValue  String?
+  createdAt DateTime      @default(now())
+
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_history")
+}
+
+model CalendarEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  ownerId     String    @db.Uuid
+  title       String
+  description String?
+  eventType   String    @default("MEETING")
+  scope       String    @default("PERSONAL")
+  projectId   String?   @db.Uuid
+  teamId      String?   @db.Uuid
+  sourceType  String?
+  sourceId    String?
+  startAt     DateTime
+  endAt       DateTime
+  timezone    String    @default("UTC")
+  location    String?
+  isCancelled Boolean   @default(false)
+  reminderMinutes Int?  @default(15)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  participants CalendarParticipant[]
+
+  @@unique([companyId, sourceType, sourceId])
+  @@index([companyId, startAt])
+  @@index([ownerId])
+  @@map("calendar_events")
+}
+
+model CalendarParticipant {
+  id        String        @id @default(uuid()) @db.Uuid
+  eventId   String        @db.Uuid
+  userId    String        @db.Uuid
+  status    String        @default("INVITED")
+  createdAt DateTime      @default(now())
+
+  event     CalendarEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@map("calendar_participants")
+}
+
+model ApiKey {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  createdById String    @db.Uuid
+  name        String
+  keyPrefix   String
+  keyHash     String    @unique
+  scopes      Json
+  expiresAt   DateTime?
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([companyId, revokedAt])
+  @@map("api_keys")
+}
+
+model WebhookEndpoint {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  createdById String    @db.Uuid
+  name        String
+  url         String
+  events      Json
+  secretHash  String
+  secretHint  String
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  deliveries  WebhookDelivery[]
+
+  @@index([companyId, isActive])
+  @@map("webhook_endpoints")
+}
+
+model WebhookDelivery {
+  id           String          @id @default(uuid()) @db.Uuid
+  companyId    String          @db.Uuid
+  endpointId   String          @db.Uuid
+  eventType    String
+  payload      Json
+  status       String          @default("PENDING")
+  attempts     Int             @default(0)
+  responseCode Int?
+  errorMessage String?
+  deliveredAt  DateTime?
+  createdAt    DateTime        @default(now())
+
+  endpoint     WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@index([endpointId, createdAt])
+  @@map("webhook_deliveries")
+}
+
+model AutomationRule {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  createdById String    @db.Uuid
+  name        String
+  trigger     String
+  conditions  Json?
+  actions     Json
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  executions  AutomationExecution[]
+
+  @@index([companyId, trigger, isActive])
+  @@map("automation_rules")
+}
+
+model AutomationExecution {
+  id           String         @id @default(uuid()) @db.Uuid
+  companyId    String         @db.Uuid
+  ruleId       String         @db.Uuid
+  triggerEvent String
+  idempotencyKey String?
+  status       String         @default("SUCCESS")
+  result       Json?
+  errorMessage String?
+  executedAt   DateTime       @default(now())
+
+  rule         AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleId, idempotencyKey])
+  @@index([companyId, executedAt])
+  @@map("automation_executions")
+}
+
+model BackgroundJobRun {
+  id           String    @id @default(uuid()) @db.Uuid
+  jobName      String
+  status       String    @default("SUCCESS")
+  attempts     Int       @default(1)
+  summary      Json?
+  errorMessage String?
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([jobName, createdAt])
+  @@index([status])
+  @@map("background_job_runs")
+}
