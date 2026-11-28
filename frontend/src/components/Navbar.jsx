@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { ChevronDown, Menu, X, Box, ArrowRight, Sparkles, Layers, Cpu } from 'lucide-react';
 
 export default function Navbar() {
@@ -106,19 +107,19 @@ export default function Navbar() {
 
           {/* Right Action Buttons */}
           <div className="hidden md:flex items-center gap-3">
-            <a
-              href="#cta"
+            <Link
+              to="/login"
               className="px-4 py-2 text-sm font-medium text-slate-700 hover:text-slate-950 rounded-lg hover:bg-slate-100/60 transition-colors"
             >
-              Sign Up
-            </a>
-            <a
-              href="#cta"
+              Sign In
+            </Link>
+            <Link
+              to="/signup"
               className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs hover:shadow-indigo-500/20 hover:shadow-sm transition-all duration-150 active:scale-98 flex items-center gap-1.5"
             >
               <span>Get Started</span>
               <ArrowRight className="w-3.5 h-3.5" />
-            </a>
+            </Link>
           </div>
 
           {/* Mobile Hamburger Toggle */}
@@ -161,21 +162,21 @@ export default function Navbar() {
               </a>
             </div>
             <div className="pt-3 border-t border-slate-200 flex flex-col gap-2">
-              <a
-                href="#cta"
+              <Link
+                to="/login"
                 onClick={() => setMobileMenuOpen(false)}
                 className="w-full text-center px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
               >
-                Sign Up
-              </a>
-              <a
-                href="#cta"
+                Sign In
+              </Link>
+              <Link
+                to="/signup"
                 onClick={() => setMobileMenuOpen(false)}
                 className="w-full text-center px-4 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors flex items-center justify-center gap-2"
               >
                 <span>Get Started</span>
                 <ArrowRight className="w-4 h-4" />
-              </a>
+              </Link>
             </div>
           </div>
         )}

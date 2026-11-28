@@ -239,23 +239,23 @@ export default async function companyRoutes(fastify, options) {
   /**
    * POST /api/v1/admin/companies
    * Create a new company
-   * Requires Platform Admin authentication
+   * Requires Super Admin authentication and authorization
    */
   fastify.post('/', {
-    preHandler: [fastify.requireAdmin],
+    preHandler: [fastify.requireSuperAdmin],
     schema: {
       tags: ['Admin Companies'],
       summary: 'Create company',
-      description: 'Create a new company with pending status',
+      description: 'Create a new company with pending status (Super Admin only)',
       body: {
         type: 'object',
         required: ['name', 'email', 'phone'],
         properties: {
           name: { type: 'string', minLength: 2, maxLength: 100, description: 'Company name' },
-          legalName: { type: 'string', minLength: 2, maxLength: 200, description: 'Legal name' },
+          legalName: { type: 'string', maxLength: 200, description: 'Legal name' },
           email: { type: 'string', format: 'email', description: 'Company email' },
-          phone: { type: 'string', minLength: 10, description: 'Phone number' },
-          website: { type: 'string', format: 'uri', description: 'Website URL' },
+          phone: { type: 'string', minLength: 10, maxLength: 20, description: 'Phone number' },
+          website: { type: 'string', description: 'Website URL' },
           address: { type: 'string', maxLength: 500, description: 'Street address' },
           city: { type: 'string', maxLength: 100, description: 'City' },
           state: { type: 'string', maxLength: 100, description: 'State' },
@@ -281,9 +281,22 @@ export default async function companyRoutes(fastify, options) {
                     id: { type: 'string' },
                     name: { type: 'string' },
                     slug: { type: 'string' },
+                    legalName: { type: ['string', 'null'] },
                     email: { type: 'string' },
+                    phone: { type: 'string' },
+                    website: { type: ['string', 'null'] },
+                    address: { type: ['string', 'null'] },
+                    city: { type: ['string', 'null'] },
+                    state: { type: ['string', 'null'] },
+                    country: { type: ['string', 'null'] },
+                    pincode: { type: ['string', 'null'] },
                     status: { type: 'string', example: 'PENDING' },
+                    timezone: { type: 'string', example: 'Asia/Kolkata' },
+                    currency: { type: 'string', example: 'INR' },
+                    logoUrl: { type: ['string', 'null'] },
+                    onboardingCompleted: { type: 'boolean', example: false },
                     createdAt: { type: 'string', format: 'date-time' },
+                    updatedAt: { type: 'string', format: 'date-time' },
                   },
                 },
               },
@@ -299,21 +312,30 @@ export default async function companyRoutes(fastify, options) {
             message: { type: 'string' },
           },
         },
+        401: {
+          description: 'Unauthorized - Invalid or missing admin token',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'UNAUTHORIZED' },
+            message: { type: 'string' },
+          },
+        },
+        403: {
+          description: 'Forbidden - Requires SUPER_ADMIN role',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'FORBIDDEN' },
+            message: { type: 'string', example: 'This action requires SUPER_ADMIN role' },
+          },
+        },
         409: {
           description: 'Conflict - Duplicate entry',
           type: 'object',
           properties: {
             success: { type: 'boolean', example: false },
             code: { type: 'string', example: 'DUPLICATE_ENTRY' },
-            message: { type: 'string' },
-          },
-        },
-        401: {
-          description: 'Unauthorized',
-          type: 'object',
-          properties: {
-            success: { type: 'boolean', example: false },
-            code: { type: 'string', example: 'UNAUTHORIZED' },
             message: { type: 'string' },
           },
         },

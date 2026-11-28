@@ -3,6 +3,7 @@
  * Business logic for company management
  */
 
+import { prisma } from '../../../config/prisma.js';
 import * as companyRepository from './company.repository.js';
 import { createAuditLog } from '../../admin/auth/auth.repository.js';
 import {
@@ -125,36 +126,66 @@ export async function getCompanyDetails(companyId) {
  * @param {Object} context - Request context (ipAddress, userAgent)
  * @returns {Promise<Object>} Created company
  */
-export async function createCompany(adminId, data, context) {
+export async function createCompany(adminId, data, context = {}) {
   // Validate input with Zod
   const validatedData = createCompanySchema.parse(data);
 
-  // Generate unique slug
-  const slug = await companyRepository.generateUniqueSlug(validatedData.name);
+  return await prisma.$transaction(async (tx) => {
+    // Check for duplicate company name or email
+    const existing = await companyRepository.findExistingCompanyByNameOrEmail(
+      { name: validatedData.name, email: validatedData.email },
+      tx
+    );
 
-  // Create company
-  const company = await companyRepository.createCompany({
-    ...validatedData,
-    slug,
+    if (existing) {
+      const isDuplicateEmail = existing.email.toLowerCase() === validatedData.email.toLowerCase();
+      const error = new Error(
+        isDuplicateEmail
+          ? 'Company with this email already exists'
+          : 'Company with this name already exists'
+      );
+      error.statusCode = 409;
+      error.code = 'DUPLICATE_ENTRY';
+      throw error;
+    }
+
+    // Generate unique slug
+    const slug = await companyRepository.generateUniqueSlug(validatedData.name, tx);
+
+    // Create company
+    const company = await companyRepository.createCompany(
+      {
+        ...validatedData,
+        slug,
+      },
+      tx
+    );
+
+    // Create audit log inside transaction
+    await createAuditLog(
+      {
+        adminId,
+        companyId: company.id,
+        action: 'COMPANY_CREATED',
+        entityType: 'Company',
+        entityId: company.id,
+        newValues: {
+          name: company.name,
+          slug: company.slug,
+          email: company.email,
+          phone: company.phone,
+          status: company.status,
+          timezone: company.timezone,
+          currency: company.currency,
+        },
+        ipAddress: context.ipAddress || null,
+        userAgent: context.userAgent || null,
+      },
+      tx
+    );
+
+    return company;
   });
-
-  // Create audit log
-  await createAuditLog({
-    adminId,
-    companyId: company.id,
-    action: 'COMPANY_CREATED',
-    entityType: 'Company',
-    entityId: company.id,
-    newValues: {
-      name: company.name,
-      email: company.email,
-      status: company.status,
-    },
-    ipAddress: context.ipAddress || null,
-    userAgent: context.userAgent || null,
-  });
-
-  return company;
 }
 
 /**

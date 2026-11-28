@@ -155,23 +155,54 @@ export async function getCompanyWithSummary(companyId) {
 }
 
 /**
+ * Find an existing non-deleted company by name or email (case-insensitive)
+ * @param {Object} params
+ * @param {string} params.name - Company name
+ * @param {string} params.email - Company email
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
+ * @returns {Promise<Object|null>} Matching company or null
+ */
+export async function findExistingCompanyByNameOrEmail({ name, email }, tx = prisma) {
+  return await tx.company.findFirst({
+    where: {
+      deletedAt: null,
+      OR: [
+        { name: { equals: name, mode: 'insensitive' } },
+        { email: { equals: email, mode: 'insensitive' } },
+      ],
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+    },
+  });
+}
+
+/**
  * Generate unique slug from company name
  * @param {string} name - Company name
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
  * @returns {Promise<string>} Unique slug
  */
-export async function generateUniqueSlug(name) {
+export async function generateUniqueSlug(name, tx = prisma) {
   let slug = name
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9\s-]/g, '')
     .replace(/\s+/g, '-')
-    .replace(/-+/g, '-');
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  if (!slug) {
+    slug = 'company';
+  }
 
   // Check if slug exists, if so append number
   let uniqueSlug = slug;
   let counter = 1;
 
-  while (await prisma.company.findUnique({ where: { slug: uniqueSlug } })) {
+  while (await tx.company.findUnique({ where: { slug: uniqueSlug }, select: { id: true } })) {
     uniqueSlug = `${slug}-${counter}`;
     counter++;
   }
@@ -182,10 +213,11 @@ export async function generateUniqueSlug(name) {
 /**
  * Create a new company
  * @param {Object} data - Company data
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
  * @returns {Promise<Object>} Created company
  */
-export async function createCompany(data) {
-  return await prisma.company.create({
+export async function createCompany(data, tx = prisma) {
+  return await tx.company.create({
     data: {
       name: data.name,
       slug: data.slug,

@@ -255,10 +255,11 @@ export const findSessionById = async (sessionId) => {
  * @param {string} data.ipAddress - Client IP address (optional)
  * @param {string} data.userAgent - Client user agent (optional)
  * @param {string} data.requestId - Request ID (optional)
+ * @param {object} [tx=prisma] - Prisma client or transaction client
  * @returns {Promise<object>} Created audit log
  */
-export const createAuditLog = async (data) => {
-  return await prisma.platformAuditLog.create({
+export const createAuditLog = async (data, tx = prisma) => {
+  return await tx.platformAuditLog.create({
     data: {
       adminId: data.adminId || null,
       companyId: data.companyId || null,

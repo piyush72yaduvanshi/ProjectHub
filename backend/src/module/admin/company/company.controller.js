@@ -87,10 +87,18 @@ export async function createCompanyHandler(req, reply) {
   } catch (error) {
     req.log.error({ error }, 'Failed to create company');
 
-    // Handle Zod validation errors
+    // Handle Zod validation errors (Zod v4 uses .issues; v3 used .errors)
     if (error.name === 'ZodError') {
+      const issues = error.issues || error.errors || [];
       return reply.code(400).send(
-        errorResponse('VALIDATION_ERROR', error.errors[0]?.message || 'Validation failed')
+        errorResponse('VALIDATION_ERROR', issues[0]?.message || 'Validation failed')
+      );
+    }
+
+    // Handle service-level duplicate conflict errors
+    if (error.statusCode === 409 || error.code === 'DUPLICATE_ENTRY') {
+      return reply.code(409).send(
+        errorResponse('DUPLICATE_ENTRY', error.message || 'Company already exists')
       );
     }
 

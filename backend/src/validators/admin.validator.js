@@ -21,36 +21,57 @@ export const refreshTokenSchema = z.object({
 });
 
 /**
+ * Helper to treat empty/whitespace-only strings as undefined for optional fields
+ */
+const emptyToUndefined = (val) => {
+  if (typeof val === 'string' && val.trim() === '') {
+    return undefined;
+  }
+  return typeof val === 'string' ? val.trim() : val;
+};
+
+/**
  * Create company validation schema
  */
 export const createCompanySchema = z.object({
   name: z
     .string({ required_error: 'Company name is required' })
+    .trim()
     .min(2, 'Company name must be at least 2 characters')
     .max(100, 'Company name must not exceed 100 characters'),
-  legalName: z
-    .string()
-    .min(2, 'Legal name must be at least 2 characters')
-    .max(200, 'Legal name must not exceed 200 characters')
-    .optional(),
+  legalName: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .min(2, 'Legal name must be at least 2 characters')
+      .max(200, 'Legal name must not exceed 200 characters')
+      .optional()
+  ),
   email: z
     .string({ required_error: 'Email is required' })
+    .trim()
+    .toLowerCase()
     .email('Invalid email format'),
   phone: z
     .string({ required_error: 'Phone is required' })
-    .min(10, 'Phone number must be at least 10 characters'),
-  website: z
-    .string()
-    .url('Invalid website URL')
-    .optional()
-    .or(z.literal('')),
-  address: z.string().max(500).optional(),
-  city: z.string().max(100).optional(),
-  state: z.string().max(100).optional(),
-  country: z.string().max(100).optional(),
-  pincode: z.string().max(20).optional(),
-  timezone: z.string().default('Asia/Kolkata'),
-  currency: z.string().default('INR'),
+    .trim()
+    .min(10, 'Phone number must be at least 10 characters')
+    .max(20, 'Phone number must not exceed 20 characters')
+    .regex(/^[+]?[\d\s\-()]{10,20}$/, 'Invalid phone number format'),
+  website: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .url('Invalid website URL')
+      .optional()
+  ),
+  address: z.preprocess(emptyToUndefined, z.string().max(500, 'Address must not exceed 500 characters').optional()),
+  city: z.preprocess(emptyToUndefined, z.string().max(100, 'City must not exceed 100 characters').optional()),
+  state: z.preprocess(emptyToUndefined, z.string().max(100, 'State must not exceed 100 characters').optional()),
+  country: z.preprocess(emptyToUndefined, z.string().max(100, 'Country must not exceed 100 characters').optional()),
+  pincode: z.preprocess(emptyToUndefined, z.string().max(20, 'Pincode must not exceed 20 characters').optional()),
+  timezone: z.preprocess(emptyToUndefined, z.string().max(100).optional()).default('Asia/Kolkata'),
+  currency: z.preprocess(emptyToUndefined, z.string().min(3).max(10).optional()).default('INR'),
 });
 
 /**
