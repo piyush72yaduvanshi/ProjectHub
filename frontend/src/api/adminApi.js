@@ -131,6 +131,57 @@ export const adminCompanyService = {
     const response = await adminApi.post('/admin/companies', companyData);
     return response;
   },
+
+  /**
+   * Update company details (Super Admin only)
+   * @param {string} companyId - Company UUID
+   * @param {Object} companyData - Partial or full editable company payload
+   * @returns {Promise<Object>}
+   */
+  update: async (companyId, companyData) => {
+    const response = await adminApi.patch(`/admin/companies/${companyId}`, companyData);
+    return response;
+  },
+
+  /**
+   * Change company status (Super Admin only)
+   * @param {string} companyId - Company UUID
+   * @param {string} status - Target status (ACTIVE, SUSPENDED, etc.)
+   * @param {string} [reason] - Optional reason for audit trail
+   * @returns {Promise<Object>}
+   */
+  changeStatus: async (companyId, status, reason) => {
+    const payload = { status };
+    if (reason && reason.trim()) {
+      payload.reason = reason.trim();
+    }
+    const response = await adminApi.patch(`/admin/companies/${companyId}/status`, payload);
+    return response;
+  },
+
+  /**
+   * Archive an eligible company (Super Admin only)
+   * @param {string} companyId - Company UUID
+   * @param {string} [reason] - Optional reason for audit trail
+   * @returns {Promise<Object>}
+   */
+  archive: async (companyId, reason) => {
+    const payload = reason && reason.trim() ? { reason: reason.trim() } : {};
+    const response = await adminApi.post(`/admin/companies/${companyId}/archive`, payload);
+    return response;
+  },
+
+  /**
+   * Restore an archived company (Super Admin only)
+   * @param {string} companyId - Company UUID
+   * @param {string} [reason] - Optional reason for audit trail
+   * @returns {Promise<Object>}
+   */
+  restore: async (companyId, reason) => {
+    const payload = reason && reason.trim() ? { reason: reason.trim() } : {};
+    const response = await adminApi.post(`/admin/companies/${companyId}/restore`, payload);
+    return response;
+  },
 };
 
 export default adminApi;

@@ -10,6 +10,7 @@ import {
   createCompanySchema,
   updateCompanySchema,
   changeCompanyStatusSchema,
+  companyLifecycleReasonSchema,
 } from '../../../validators/admin.validator.js';
 
 // Valid CompanyStatus enum values from Prisma schema
@@ -196,23 +197,17 @@ export async function createCompany(adminId, data, context = {}) {
  * @param {Object} context - Request context (ipAddress, userAgent)
  * @returns {Promise<Object>} Updated company
  */
-export async function updateCompany(adminId, companyId, data, context) {
+export async function updateCompany(adminId, companyId, data, context = {}) {
   // Validate UUID format
   if (!UUID_REGEX.test(companyId)) {
-    throw new Error('Invalid company ID format');
-  }
-
-  // Validate input with Zod
-  const validatedData = updateCompanySchema.parse(data);
-
-  // Check if company exists
-  const existing = await companyRepository.getCompanyById(companyId);
-  if (!existing) {
-    const error = new Error('Company not found');
-    error.statusCode = 404;
-    error.code = 'COMPANY_NOT_FOUND';
+    const error = new Error('Invalid company ID format');
+    error.statusCode = 400;
+    error.code = 'INVALID_COMPANY_ID';
     throw error;
   }
+
+  // Validate input with Zod (only editable fields are parsed, preventing mass assignment)
+  const validatedData = updateCompanySchema.parse(data);
 
   // Prepare update data (only include provided fields)
   const updateData = {};
@@ -222,79 +217,364 @@ export async function updateCompany(adminId, companyId, data, context) {
     }
   });
 
-  // Update company
-  const company = await companyRepository.updateCompanyById(companyId, updateData);
+  if (Object.keys(updateData).length === 0) {
+    const error = new Error('At least one editable field must be provided');
+    error.statusCode = 400;
+    error.code = 'VALIDATION_ERROR';
+    throw error;
+  }
 
-  // Create audit log
-  await createAuditLog({
-    adminId,
-    companyId: company.id,
-    action: 'COMPANY_UPDATED',
-    entityType: 'Company',
-    entityId: company.id,
-    oldValues: existing,
-    newValues: updateData,
-    ipAddress: context.ipAddress || null,
-    userAgent: context.userAgent || null,
+  return await prisma.$transaction(async (tx) => {
+    // Check if company exists
+    const existing = await companyRepository.getCompanyById(companyId, tx);
+    if (!existing) {
+      const error = new Error('Company not found');
+      error.statusCode = 404;
+      error.code = 'COMPANY_NOT_FOUND';
+      throw error;
+    }
+
+    // Check duplicate name or email excluding current company
+    if (updateData.name !== undefined || updateData.email !== undefined) {
+      const duplicate = await companyRepository.findExistingCompanyByNameOrEmail(
+        {
+          name: updateData.name,
+          email: updateData.email,
+          excludeCompanyId: companyId,
+        },
+        tx
+      );
+
+      if (duplicate) {
+        const isDuplicateEmail =
+          updateData.email !== undefined &&
+          duplicate.email.toLowerCase() === updateData.email.toLowerCase();
+        const error = new Error(
+          isDuplicateEmail
+            ? 'Company with this email already exists'
+            : 'Company with this name already exists'
+        );
+        error.statusCode = 409;
+        error.code = 'DUPLICATE_ENTRY';
+        throw error;
+      }
+    }
+
+    // Compute only fields that actually changed
+    const changedOldValues = {};
+    const changedNewValues = {};
+    Object.keys(updateData).forEach((key) => {
+      if (updateData[key] !== existing[key]) {
+        changedOldValues[key] = existing[key];
+        changedNewValues[key] = updateData[key];
+      }
+    });
+
+    // If nothing actually changed, return existing record without writing an empty audit log
+    if (Object.keys(changedNewValues).length === 0) {
+      return existing;
+    }
+
+    // Update company
+    const company = await companyRepository.updateCompanyById(companyId, changedNewValues, tx);
+
+    // Create audit log with only changed fields
+    await createAuditLog(
+      {
+        adminId,
+        companyId: company.id,
+        action: 'COMPANY_UPDATED',
+        entityType: 'Company',
+        entityId: company.id,
+        oldValues: changedOldValues,
+        newValues: changedNewValues,
+        ipAddress: context.ipAddress || null,
+        userAgent: context.userAgent || null,
+      },
+      tx
+    );
+
+    return company;
   });
+}
 
-  return company;
+/**
+ * Determine semantic audit action for company status change
+ */
+function getStatusAuditAction(oldStatus, newStatus) {
+  if (newStatus === 'ACTIVE') {
+    return oldStatus === 'SUSPENDED' ? 'COMPANY_REACTIVATED' : 'COMPANY_ACTIVATED';
+  }
+  if (newStatus === 'SUSPENDED') return 'COMPANY_SUSPENDED';
+  if (newStatus === 'ARCHIVED') return 'COMPANY_ARCHIVED';
+  if (newStatus === 'CANCELLED') return 'COMPANY_CANCELLED';
+  return 'COMPANY_STATUS_CHANGED';
 }
 
 /**
  * Change company status
  * @param {string} adminId - Admin UUID
  * @param {string} companyId - Company UUID
- * @param {string} status - New status
+ * @param {Object|string} payload - { status, reason } or status string
  * @param {Object} context - Request context (ipAddress, userAgent)
  * @returns {Promise<Object>} Updated company
  */
-export async function changeCompanyStatus(adminId, companyId, status, context) {
+export async function changeCompanyStatus(adminId, companyId, payload, context = {}) {
   // Validate UUID format
   if (!UUID_REGEX.test(companyId)) {
-    throw new Error('Invalid company ID format');
-  }
-
-  // Validate status with Zod
-  const { status: validatedStatus } = changeCompanyStatusSchema.parse({ status });
-
-  // Check if company exists
-  const existing = await companyRepository.getCompanyById(companyId);
-  if (!existing) {
-    const error = new Error('Company not found');
-    error.statusCode = 404;
-    error.code = 'COMPANY_NOT_FOUND';
-    throw error;
-  }
-
-  // Validate status transition
-  const allowedTransitions = STATUS_TRANSITIONS[existing.status] || [];
-  if (!allowedTransitions.includes(validatedStatus)) {
-    const error = new Error(
-      `Invalid status transition from ${existing.status} to ${validatedStatus}. Allowed: ${allowedTransitions.join(', ')}`
-    );
+    const error = new Error('Invalid company ID format');
     error.statusCode = 400;
-    error.code = 'INVALID_STATUS_TRANSITION';
+    error.code = 'INVALID_COMPANY_ID';
     throw error;
   }
 
-  // Update status
-  const result = await companyRepository.updateCompanyStatus(companyId, validatedStatus);
+  const input = typeof payload === 'string' ? { status: payload } : (payload || {});
+  const { status: validatedStatus, reason } = changeCompanyStatusSchema.parse(input);
 
-  // Create audit log
-  await createAuditLog({
-    adminId,
-    companyId,
-    action: 'COMPANY_STATUS_CHANGED',
-    entityType: 'Company',
-    entityId: companyId,
-    oldValues: { status: result.oldStatus },
-    newValues: { status: result.status },
-    ipAddress: context.ipAddress || null,
-    userAgent: context.userAgent || null,
+  return await prisma.$transaction(async (tx) => {
+    // Check if company exists
+    const existing = await companyRepository.getCompanyById(companyId, tx);
+    if (!existing) {
+      const error = new Error('Company not found');
+      error.statusCode = 404;
+      error.code = 'COMPANY_NOT_FOUND';
+      throw error;
+    }
+
+    // Prevent duplicate / unnecessary status updates
+    if (existing.status === validatedStatus) {
+      const error = new Error(`Company is already in ${validatedStatus} status`);
+      error.statusCode = 409;
+      error.code = 'STATUS_CONFLICT';
+      throw error;
+    }
+
+    // Validate status transition
+    const allowedTransitions = STATUS_TRANSITIONS[existing.status] || [];
+    if (!allowedTransitions.includes(validatedStatus)) {
+      const error = new Error(
+        `Invalid status transition from ${existing.status} to ${validatedStatus}. Allowed: ${allowedTransitions.join(', ') || 'none'}`
+      );
+      error.statusCode = 400;
+      error.code = 'INVALID_STATUS_TRANSITION';
+      throw error;
+    }
+
+    // Update status with optimistic concurrency check
+    const updated = await companyRepository.updateCompanyStatus(
+      companyId,
+      validatedStatus,
+      existing.status,
+      tx
+    );
+
+    if (!updated) {
+      const error = new Error('Company status was modified concurrently. Please refresh and try again.');
+      error.statusCode = 409;
+      error.code = 'STATUS_CONFLICT';
+      throw error;
+    }
+
+    // Create audit log atomically
+    await createAuditLog(
+      {
+        adminId,
+        companyId,
+        action: getStatusAuditAction(existing.status, validatedStatus),
+        entityType: 'Company',
+        entityId: companyId,
+        oldValues: { status: existing.status },
+        newValues: {
+          status: updated.status,
+          ...(reason ? { reason } : {}),
+        },
+        ipAddress: context.ipAddress || null,
+        userAgent: context.userAgent || null,
+      },
+      tx
+    );
+
+    return updated;
   });
+}
 
-  return result;
+/**
+ * Archive an eligible company (ACTIVE -> ARCHIVED)
+ * Checks for active subscriptions or ongoing projects before archiving.
+ * @param {string} adminId - Admin UUID
+ * @param {string} companyId - Company UUID
+ * @param {Object} payload - { reason }
+ * @param {Object} context - Request context (ipAddress, userAgent)
+ * @returns {Promise<Object>} Archived company
+ */
+export async function archiveCompany(adminId, companyId, payload = {}, context = {}) {
+  if (!UUID_REGEX.test(companyId)) {
+    const error = new Error('Invalid company ID format');
+    error.statusCode = 400;
+    error.code = 'INVALID_COMPANY_ID';
+    throw error;
+  }
+
+  const { reason } = companyLifecycleReasonSchema.parse(payload || {});
+
+  return await prisma.$transaction(async (tx) => {
+    const existing = await companyRepository.getCompanyById(companyId, tx);
+    if (!existing) {
+      const error = new Error('Company not found');
+      error.statusCode = 404;
+      error.code = 'COMPANY_NOT_FOUND';
+      throw error;
+    }
+
+    if (existing.status === 'ARCHIVED') {
+      const error = new Error('Company is already archived');
+      error.statusCode = 409;
+      error.code = 'STATUS_CONFLICT';
+      throw error;
+    }
+
+    const allowedTransitions = STATUS_TRANSITIONS[existing.status] || [];
+    if (!allowedTransitions.includes('ARCHIVED')) {
+      const error = new Error(
+        `Cannot archive company with status ${existing.status}. Only ACTIVE companies can be archived.`
+      );
+      error.statusCode = 400;
+      error.code = 'INVALID_STATUS_TRANSITION';
+      throw error;
+    }
+
+    // Check active dependencies (active/trialing subscriptions and ongoing projects)
+    const { activeSubscriptions, ongoingProjects } =
+      await companyRepository.getCompanyArchiveBlockers(companyId, tx);
+
+    if (activeSubscriptions > 0 || ongoingProjects > 0) {
+      const parts = [];
+      if (activeSubscriptions > 0) {
+        parts.push(`${activeSubscriptions} active subscription(s)`);
+      }
+      if (ongoingProjects > 0) {
+        parts.push(`${ongoingProjects} ongoing project(s)`);
+      }
+      const error = new Error(
+        `Cannot archive company because it has ${parts.join(' and ')}.`
+      );
+      error.statusCode = 409;
+      error.code = 'DEPENDENCY_CONFLICT';
+      throw error;
+    }
+
+    const archived = await companyRepository.updateCompanyStatus(
+      companyId,
+      'ARCHIVED',
+      existing.status,
+      tx
+    );
+
+    if (!archived) {
+      const error = new Error(
+        'Company status was modified concurrently. Please refresh and try again.'
+      );
+      error.statusCode = 409;
+      error.code = 'STATUS_CONFLICT';
+      throw error;
+    }
+
+    await createAuditLog(
+      {
+        adminId,
+        companyId,
+        action: 'COMPANY_ARCHIVED',
+        entityType: 'Company',
+        entityId: companyId,
+        oldValues: { status: existing.status },
+        newValues: {
+          status: 'ARCHIVED',
+          ...(reason ? { reason } : {}),
+        },
+        ipAddress: context.ipAddress || null,
+        userAgent: context.userAgent || null,
+      },
+      tx
+    );
+
+    return archived;
+  });
+}
+
+/**
+ * Restore an archived company (ARCHIVED -> ACTIVE)
+ * Does not automatically reactivate subscriptions or alter project states.
+ * @param {string} adminId - Admin UUID
+ * @param {string} companyId - Company UUID
+ * @param {Object} payload - { reason }
+ * @param {Object} context - Request context (ipAddress, userAgent)
+ * @returns {Promise<Object>} Restored company
+ */
+export async function restoreCompany(adminId, companyId, payload = {}, context = {}) {
+  if (!UUID_REGEX.test(companyId)) {
+    const error = new Error('Invalid company ID format');
+    error.statusCode = 400;
+    error.code = 'INVALID_COMPANY_ID';
+    throw error;
+  }
+
+  const { reason } = companyLifecycleReasonSchema.parse(payload || {});
+
+  return await prisma.$transaction(async (tx) => {
+    const existing = await companyRepository.getCompanyById(companyId, tx);
+    if (!existing) {
+      const error = new Error('Company not found');
+      error.statusCode = 404;
+      error.code = 'COMPANY_NOT_FOUND';
+      throw error;
+    }
+
+    if (existing.status !== 'ARCHIVED') {
+      const error = new Error(
+        `Only ARCHIVED companies can be restored. Current status: ${existing.status}`
+      );
+      error.statusCode = 409;
+      error.code = 'STATUS_CONFLICT';
+      throw error;
+    }
+
+    const restoredStatus = 'ACTIVE';
+    const restored = await companyRepository.updateCompanyStatus(
+      companyId,
+      restoredStatus,
+      'ARCHIVED',
+      tx
+    );
+
+    if (!restored) {
+      const error = new Error(
+        'Company status was modified concurrently. Please refresh and try again.'
+      );
+      error.statusCode = 409;
+      error.code = 'STATUS_CONFLICT';
+      throw error;
+    }
+
+    await createAuditLog(
+      {
+        adminId,
+        companyId,
+        action: 'COMPANY_RESTORED',
+        entityType: 'Company',
+        entityId: companyId,
+        oldValues: { status: 'ARCHIVED' },
+        newValues: {
+          status: restoredStatus,
+          ...(reason ? { reason } : {}),
+        },
+        ipAddress: context.ipAddress || null,
+        userAgent: context.userAgent || null,
+      },
+      tx
+    );
+
+    return restored;
+  });
 }
 
 /**

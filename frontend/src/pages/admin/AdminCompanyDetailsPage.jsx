@@ -6,7 +6,11 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
+import CompanyFormModal from '../../components/admin/CompanyFormModal';
+import CompanyStatusModal from '../../components/admin/CompanyStatusModal';
+import CompanyArchiveModal from '../../components/admin/CompanyArchiveModal';
 import { adminCompanyService } from '../../api/adminApi';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import {
   ArrowLeft,
   Building2,
@@ -20,16 +24,35 @@ import {
   CreditCard,
   AlertCircle,
   RefreshCw,
+  Pencil,
+  PauseCircle,
+  RotateCcw,
+  Archive,
+  ArchiveRestore,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 
 export default function AdminCompanyDetailsPage() {
   const { companyId } = useParams();
   const navigate = useNavigate();
+  const { admin } = useAdminAuth();
+  const isSuperAdmin = admin?.role === 'SUPER_ADMIN';
 
   const [company, setCompany] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [notFound, setNotFound] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [statusModalState, setStatusModalState] = useState({
+    isOpen: false,
+    targetStatus: null,
+  });
+  const [archiveModalState, setArchiveModalState] = useState({
+    isOpen: false,
+    mode: 'archive',
+  });
+  const [successMessage, setSuccessMessage] = useState(null);
 
   useEffect(() => {
     fetchCompanyDetails();
@@ -67,6 +90,61 @@ export default function AdminCompanyDetailsPage() {
 
   const handleBackToList = () => {
     navigate('/admin/companies');
+  };
+
+  const handleEditSuccess = async (updatedCompany) => {
+    setIsEditModalOpen(false);
+    setSuccessMessage(`Company "${updatedCompany.name}" updated successfully.`);
+    await fetchCompanyDetails();
+  };
+
+  const handleStatusSuccess = async (updatedCompany) => {
+    setStatusModalState({ isOpen: false, targetStatus: null });
+    setSuccessMessage(
+      `Company "${updatedCompany.name}" status updated to ${updatedCompany.status}.`
+    );
+    await fetchCompanyDetails();
+  };
+
+  const handleArchiveSuccess = async (updatedCompany, mode) => {
+    setArchiveModalState({ isOpen: false, mode: 'archive' });
+    setSuccessMessage(
+      mode === 'restore'
+        ? `Company "${updatedCompany.name}" restored to ${updatedCompany.status}.`
+        : `Company "${updatedCompany.name}" archived successfully.`
+    );
+    await fetchCompanyDetails();
+  };
+
+  const getEligibleStatusAction = (status) => {
+    if (status === 'PENDING' || status === 'TRIAL') {
+      return {
+        label: 'Activate',
+        targetStatus: 'ACTIVE',
+        Icon: CheckCircle2,
+        className:
+          'text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30',
+      };
+    }
+    if (status === 'ACTIVE') {
+      return {
+        label: 'Suspend',
+        targetStatus: 'SUSPENDED',
+        Icon: PauseCircle,
+        className:
+          'text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30',
+      };
+    }
+    if (status === 'SUSPENDED') {
+      return {
+        label: 'Reactivate',
+        targetStatus: 'ACTIVE',
+        Icon: RotateCcw,
+        className:
+          'text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30',
+      };
+    }
+    return null;
   };
 
   // Format date
@@ -200,7 +278,7 @@ export default function AdminCompanyDetailsPage() {
             <span>Back to Companies</span>
           </Link>
 
-          <div className="flex items-start justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 font-bold text-2xl">
                 {company.name.charAt(0).toUpperCase()}
@@ -213,15 +291,84 @@ export default function AdminCompanyDetailsPage() {
               </div>
             </div>
 
-            <span
-              className={`inline-flex items-center px-3 py-1.5 rounded-lg text-sm font-medium border ${getStatusColor(
-                company.status
-              )}`}
-            >
-              {company.status}
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span
+                className={`inline-flex items-center px-3 py-1.5 rounded-lg text-sm font-medium border ${getStatusColor(
+                  company.status
+                )}`}
+              >
+                {company.status}
+              </span>
+
+              {isSuperAdmin && (() => {
+                const statusAction = getEligibleStatusAction(company.status);
+                if (!statusAction) return null;
+                const { label, targetStatus, Icon, className } = statusAction;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setStatusModalState({ isOpen: true, targetStatus })}
+                    className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition cursor-pointer ${className}`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })()}
+
+              {isSuperAdmin && company.status === 'ACTIVE' && (
+                <button
+                  type="button"
+                  onClick={() => setArchiveModalState({ isOpen: true, mode: 'archive' })}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-lg transition cursor-pointer"
+                >
+                  <Archive className="w-4 h-4" />
+                  <span>Archive Company</span>
+                </button>
+              )}
+
+              {isSuperAdmin && company.status === 'ARCHIVED' && (
+                <button
+                  type="button"
+                  onClick={() => setArchiveModalState({ isOpen: true, mode: 'restore' })}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-lg transition cursor-pointer"
+                >
+                  <ArchiveRestore className="w-4 h-4" />
+                  <span>Restore Company</span>
+                </button>
+              )}
+
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditModalOpen(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition shadow-sm cursor-pointer"
+                >
+                  <Pencil className="w-4 h-4" />
+                  <span>Edit Company</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
+
+        {/* Success Feedback */}
+        {successMessage && (
+          <div className="mb-6 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+              <p className="text-sm text-emerald-300">{successMessage}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSuccessMessage(null)}
+              className="text-emerald-400 hover:text-emerald-300 p-1 rounded-lg transition"
+              aria-label="Dismiss notification"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Summary Cards */}
         {company.summary && (
@@ -431,6 +578,30 @@ export default function AdminCompanyDetailsPage() {
           </div>
         </div>
       </div>
+
+      <CompanyFormModal
+        isOpen={isEditModalOpen}
+        mode="edit"
+        initialCompany={company}
+        onClose={() => setIsEditModalOpen(false)}
+        onSuccess={handleEditSuccess}
+      />
+
+      <CompanyStatusModal
+        isOpen={statusModalState.isOpen}
+        company={company}
+        targetStatus={statusModalState.targetStatus}
+        onClose={() => setStatusModalState({ isOpen: false, targetStatus: null })}
+        onSuccess={handleStatusSuccess}
+      />
+
+      <CompanyArchiveModal
+        isOpen={archiveModalState.isOpen}
+        mode={archiveModalState.mode}
+        company={company}
+        onClose={() => setArchiveModalState({ isOpen: false, mode: 'archive' })}
+        onSuccess={handleArchiveSuccess}
+      />
     </AdminLayout>
   );
 }

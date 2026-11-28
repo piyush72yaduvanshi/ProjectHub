@@ -68,13 +68,14 @@ export async function getCompanies({ page, limit, search, status, sortBy, sortOr
 }
 
 /**
- * Get company by ID (for future use)
+ * Get company by ID
  * @param {string} companyId
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
  * @returns {Promise<Object|null>}
  */
-export async function getCompanyById(companyId) {
-  return await prisma.company.findUnique({
-    where: { id: companyId },
+export async function getCompanyById(companyId, tx = prisma) {
+  return await tx.company.findFirst({
+    where: { id: companyId, deletedAt: null },
     select: {
       id: true,
       name: true,
@@ -157,19 +158,29 @@ export async function getCompanyWithSummary(companyId) {
 /**
  * Find an existing non-deleted company by name or email (case-insensitive)
  * @param {Object} params
- * @param {string} params.name - Company name
- * @param {string} params.email - Company email
+ * @param {string} [params.name] - Company name
+ * @param {string} [params.email] - Company email
+ * @param {string} [params.excludeCompanyId] - Company UUID to exclude (for updates)
  * @param {Object} [tx=prisma] - Prisma client or transaction client
  * @returns {Promise<Object|null>} Matching company or null
  */
-export async function findExistingCompanyByNameOrEmail({ name, email }, tx = prisma) {
+export async function findExistingCompanyByNameOrEmail({ name, email, excludeCompanyId }, tx = prisma) {
+  const orConditions = [];
+  if (name !== undefined) {
+    orConditions.push({ name: { equals: name, mode: 'insensitive' } });
+  }
+  if (email !== undefined) {
+    orConditions.push({ email: { equals: email, mode: 'insensitive' } });
+  }
+  if (orConditions.length === 0) {
+    return null;
+  }
+
   return await tx.company.findFirst({
     where: {
       deletedAt: null,
-      OR: [
-        { name: { equals: name, mode: 'insensitive' } },
-        { email: { equals: email, mode: 'insensitive' } },
-      ],
+      ...(excludeCompanyId ? { id: { not: excludeCompanyId } } : {}),
+      OR: orConditions,
     },
     select: {
       id: true,
@@ -262,25 +273,13 @@ export async function createCompany(data, tx = prisma) {
  * Update company by ID
  * @param {string} companyId - Company UUID
  * @param {Object} data - Update data
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
  * @returns {Promise<Object>} Updated company
  */
-export async function updateCompanyById(companyId, data) {
-  return await prisma.company.update({
+export async function updateCompanyById(companyId, data, tx = prisma) {
+  return await tx.company.update({
     where: { id: companyId },
-    data: {
-      name: data.name,
-      legalName: data.legalName,
-      email: data.email,
-      phone: data.phone,
-      website: data.website,
-      address: data.address,
-      city: data.city,
-      state: data.state,
-      country: data.country,
-      pincode: data.pincode,
-      timezone: data.timezone,
-      currency: data.currency,
-    },
+    data,
     select: {
       id: true,
       name: true,
@@ -306,25 +305,34 @@ export async function updateCompanyById(companyId, data) {
 }
 
 /**
- * Update company status
+ * Update company status with optional optimistic concurrency check
  * @param {string} companyId - Company UUID
  * @param {string} status - New status
- * @returns {Promise<Object>} Updated company with old and new status
+ * @param {string} [expectedCurrentStatus] - Expected current status to prevent race conditions
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
+ * @returns {Promise<Object|null>} Updated company or null if conflict/not found
  */
-export async function updateCompanyStatus(companyId, status) {
-  // Get current status first
-  const current = await prisma.company.findUnique({
-    where: { id: companyId },
-    select: { status: true },
+export async function updateCompanyStatus(
+  companyId,
+  status,
+  expectedCurrentStatus,
+  tx = prisma
+) {
+  const result = await tx.company.updateMany({
+    where: {
+      id: companyId,
+      deletedAt: null,
+      ...(expectedCurrentStatus ? { status: expectedCurrentStatus } : {}),
+    },
+    data: { status },
   });
 
-  if (!current) {
+  if (result.count === 0) {
     return null;
   }
 
-  const updated = await prisma.company.update({
+  return await tx.company.findUnique({
     where: { id: companyId },
-    data: { status },
     select: {
       id: true,
       name: true,
@@ -334,11 +342,31 @@ export async function updateCompanyStatus(companyId, status) {
       updatedAt: true,
     },
   });
+}
 
-  return {
-    ...updated,
-    oldStatus: current.status,
-  };
+/**
+ * Count active dependencies that block company archival
+ * @param {string} companyId - Company UUID
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
+ * @returns {Promise<{ activeSubscriptions: number, ongoingProjects: number }>}
+ */
+export async function getCompanyArchiveBlockers(companyId, tx = prisma) {
+  const [activeSubscriptions, ongoingProjects] = await Promise.all([
+    tx.subscription.count({
+      where: {
+        companyId,
+        status: { in: ['ACTIVE', 'TRIALING'] },
+      },
+    }),
+    tx.project.count({
+      where: {
+        companyId,
+        status: { in: ['ACTIVE', 'ON_HOLD'] },
+      },
+    }),
+  ]);
+
+  return { activeSubscriptions, ongoingProjects };
 }
 
 /**

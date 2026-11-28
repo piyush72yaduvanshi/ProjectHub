@@ -355,34 +355,34 @@ export default async function companyRoutes(fastify, options) {
   /**
    * PATCH /api/v1/admin/companies/:companyId
    * Update company details
-   * Requires Platform Admin authentication
+   * Requires Super Admin authentication and authorization
    */
   fastify.patch('/:companyId', {
-    preHandler: [fastify.requireAdmin],
+    preHandler: [fastify.requireSuperAdmin],
     schema: {
       tags: ['Admin Companies'],
       summary: 'Update company',
-      description: 'Update company details (excluding status)',
+      description: 'Update editable company details (Super Admin only; protected/system fields cannot be modified)',
       params: {
         type: 'object',
         required: ['companyId'],
         properties: {
-          companyId: { type: 'string', format: 'uuid', description: 'Company ID' },
+          companyId: { type: 'string', description: 'Company UUID' },
         },
       },
       body: {
         type: 'object',
         properties: {
           name: { type: 'string', minLength: 2, maxLength: 100 },
-          legalName: { type: 'string', minLength: 2, maxLength: 200 },
+          legalName: { type: ['string', 'null'], maxLength: 200 },
           email: { type: 'string', format: 'email' },
-          phone: { type: 'string', minLength: 10 },
-          website: { type: 'string', format: 'uri' },
-          address: { type: 'string', maxLength: 500 },
-          city: { type: 'string', maxLength: 100 },
-          state: { type: 'string', maxLength: 100 },
-          country: { type: 'string', maxLength: 100 },
-          pincode: { type: 'string', maxLength: 20 },
+          phone: { type: 'string', minLength: 10, maxLength: 20 },
+          website: { type: ['string', 'null'] },
+          address: { type: ['string', 'null'], maxLength: 500 },
+          city: { type: ['string', 'null'], maxLength: 100 },
+          state: { type: ['string', 'null'], maxLength: 100 },
+          country: { type: ['string', 'null'], maxLength: 100 },
+          pincode: { type: ['string', 'null'], maxLength: 20 },
           timezone: { type: 'string' },
           currency: { type: 'string' },
         },
@@ -397,18 +397,59 @@ export default async function companyRoutes(fastify, options) {
             data: {
               type: 'object',
               properties: {
-                company: { type: 'object' },
+                company: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    name: { type: 'string' },
+                    slug: { type: 'string' },
+                    legalName: { type: ['string', 'null'] },
+                    email: { type: 'string' },
+                    phone: { type: 'string' },
+                    website: { type: ['string', 'null'] },
+                    address: { type: ['string', 'null'] },
+                    city: { type: ['string', 'null'] },
+                    state: { type: ['string', 'null'] },
+                    country: { type: ['string', 'null'] },
+                    pincode: { type: ['string', 'null'] },
+                    status: { type: 'string' },
+                    timezone: { type: 'string' },
+                    currency: { type: 'string' },
+                    logoUrl: { type: ['string', 'null'] },
+                    onboardingCompleted: { type: 'boolean' },
+                    createdAt: { type: 'string', format: 'date-time' },
+                    updatedAt: { type: 'string', format: 'date-time' },
+                  },
+                },
               },
             },
           },
         },
         400: {
-          description: 'Bad Request',
+          description: 'Bad Request - Validation error or invalid company ID',
           type: 'object',
           properties: {
             success: { type: 'boolean', example: false },
-            code: { type: 'string' },
+            code: { type: 'string', example: 'VALIDATION_ERROR' },
             message: { type: 'string' },
+          },
+        },
+        401: {
+          description: 'Unauthorized - Invalid or missing admin token',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'UNAUTHORIZED' },
+            message: { type: 'string' },
+          },
+        },
+        403: {
+          description: 'Forbidden - Requires SUPER_ADMIN role',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'FORBIDDEN' },
+            message: { type: 'string', example: 'This action requires SUPER_ADMIN role' },
           },
         },
         404: {
@@ -420,8 +461,24 @@ export default async function companyRoutes(fastify, options) {
             message: { type: 'string' },
           },
         },
-        401: { description: 'Unauthorized', type: 'object' },
-        500: { description: 'Internal server error', type: 'object' },
+        409: {
+          description: 'Conflict - Duplicate entry',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'DUPLICATE_ENTRY' },
+            message: { type: 'string' },
+          },
+        },
+        500: {
+          description: 'Internal server error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INTERNAL_SERVER_ERROR' },
+            message: { type: 'string' },
+          },
+        },
       },
     },
   }, companyController.updateCompanyHandler);
@@ -429,19 +486,19 @@ export default async function companyRoutes(fastify, options) {
   /**
    * PATCH /api/v1/admin/companies/:companyId/status
    * Change company status
-   * Requires Platform Admin authentication
+   * Requires Super Admin authentication and authorization
    */
   fastify.patch('/:companyId/status', {
-    preHandler: [fastify.requireAdmin],
+    preHandler: [fastify.requireSuperAdmin],
     schema: {
       tags: ['Admin Companies'],
       summary: 'Change company status',
-      description: 'Change company status with validation of allowed transitions',
+      description: 'Change company status with validation of allowed transitions (Super Admin only)',
       params: {
         type: 'object',
         required: ['companyId'],
         properties: {
-          companyId: { type: 'string', format: 'uuid', description: 'Company ID' },
+          companyId: { type: 'string', description: 'Company UUID' },
         },
       },
       body: {
@@ -452,6 +509,11 @@ export default async function companyRoutes(fastify, options) {
             type: 'string',
             enum: ['PENDING', 'ACTIVE', 'SUSPENDED', 'TRIAL', 'ARCHIVED', 'CANCELLED'],
             description: 'New status',
+          },
+          reason: {
+            type: 'string',
+            maxLength: 500,
+            description: 'Optional reason for status change',
           },
         },
       },
@@ -469,7 +531,11 @@ export default async function companyRoutes(fastify, options) {
                   type: 'object',
                   properties: {
                     id: { type: 'string' },
+                    name: { type: 'string' },
+                    slug: { type: 'string' },
                     status: { type: 'string' },
+                    createdAt: { type: 'string', format: 'date-time' },
+                    updatedAt: { type: 'string', format: 'date-time' },
                   },
                 },
               },
@@ -477,7 +543,7 @@ export default async function companyRoutes(fastify, options) {
           },
         },
         400: {
-          description: 'Bad Request - Invalid transition',
+          description: 'Bad Request - Invalid transition, status, or UUID',
           type: 'object',
           properties: {
             success: { type: 'boolean', example: false },
@@ -485,12 +551,276 @@ export default async function companyRoutes(fastify, options) {
             message: { type: 'string' },
           },
         },
-        404: { description: 'Company not found', type: 'object' },
-        401: { description: 'Unauthorized', type: 'object' },
-        500: { description: 'Internal server error', type: 'object' },
+        401: {
+          description: 'Unauthorized - Invalid or missing admin token',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'UNAUTHORIZED' },
+            message: { type: 'string' },
+          },
+        },
+        403: {
+          description: 'Forbidden - Requires SUPER_ADMIN role',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'FORBIDDEN' },
+            message: { type: 'string', example: 'This action requires SUPER_ADMIN role' },
+          },
+        },
+        404: {
+          description: 'Company not found',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'COMPANY_NOT_FOUND' },
+            message: { type: 'string' },
+          },
+        },
+        409: {
+          description: 'Conflict - Duplicate status update or concurrent modification',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'STATUS_CONFLICT' },
+            message: { type: 'string' },
+          },
+        },
+        500: {
+          description: 'Internal server error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INTERNAL_SERVER_ERROR' },
+            message: { type: 'string' },
+          },
+        },
       },
     },
   }, companyController.changeCompanyStatusHandler);
+
+  /**
+   * POST /api/v1/admin/companies/:companyId/archive
+   * Archive an eligible company
+   * Requires Super Admin authentication and authorization
+   */
+  fastify.post('/:companyId/archive', {
+    preHandler: [fastify.requireSuperAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'Archive company',
+      description: 'Archive an ACTIVE company if it has no active subscriptions or ongoing projects (Super Admin only)',
+      params: {
+        type: 'object',
+        required: ['companyId'],
+        properties: {
+          companyId: { type: 'string', description: 'Company UUID' },
+        },
+      },
+      body: {
+        type: 'object',
+        properties: {
+          reason: {
+            type: 'string',
+            maxLength: 500,
+            description: 'Optional reason for archiving',
+          },
+        },
+      },
+      response: {
+        200: {
+          description: 'Company archived successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company archived successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                company: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    name: { type: 'string' },
+                    slug: { type: 'string' },
+                    status: { type: 'string', example: 'ARCHIVED' },
+                    createdAt: { type: 'string', format: 'date-time' },
+                    updatedAt: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        400: {
+          description: 'Bad Request - Invalid UUID, input, or ineligible status',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INVALID_STATUS_TRANSITION' },
+            message: { type: 'string' },
+          },
+        },
+        401: {
+          description: 'Unauthorized - Invalid or missing admin token',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'UNAUTHORIZED' },
+            message: { type: 'string' },
+          },
+        },
+        403: {
+          description: 'Forbidden - Requires SUPER_ADMIN role',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'FORBIDDEN' },
+            message: { type: 'string', example: 'This action requires SUPER_ADMIN role' },
+          },
+        },
+        404: {
+          description: 'Company not found',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'COMPANY_NOT_FOUND' },
+            message: { type: 'string' },
+          },
+        },
+        409: {
+          description: 'Conflict - Already archived or active dependencies exist',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'DEPENDENCY_CONFLICT' },
+            message: { type: 'string' },
+          },
+        },
+        500: {
+          description: 'Internal server error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INTERNAL_SERVER_ERROR' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, companyController.archiveCompanyHandler);
+
+  /**
+   * POST /api/v1/admin/companies/:companyId/restore
+   * Restore an archived company
+   * Requires Super Admin authentication and authorization
+   */
+  fastify.post('/:companyId/restore', {
+    preHandler: [fastify.requireSuperAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'Restore company',
+      description: 'Restore an ARCHIVED company back to ACTIVE status without altering subscriptions or projects (Super Admin only)',
+      params: {
+        type: 'object',
+        required: ['companyId'],
+        properties: {
+          companyId: { type: 'string', description: 'Company UUID' },
+        },
+      },
+      body: {
+        type: 'object',
+        properties: {
+          reason: {
+            type: 'string',
+            maxLength: 500,
+            description: 'Optional reason for restoring',
+          },
+        },
+      },
+      response: {
+        200: {
+          description: 'Company restored successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company restored successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                company: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    name: { type: 'string' },
+                    slug: { type: 'string' },
+                    status: { type: 'string', example: 'ACTIVE' },
+                    createdAt: { type: 'string', format: 'date-time' },
+                    updatedAt: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        400: {
+          description: 'Bad Request - Invalid UUID or input',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INVALID_COMPANY_ID' },
+            message: { type: 'string' },
+          },
+        },
+        401: {
+          description: 'Unauthorized - Invalid or missing admin token',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'UNAUTHORIZED' },
+            message: { type: 'string' },
+          },
+        },
+        403: {
+          description: 'Forbidden - Requires SUPER_ADMIN role',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'FORBIDDEN' },
+            message: { type: 'string', example: 'This action requires SUPER_ADMIN role' },
+          },
+        },
+        404: {
+          description: 'Company not found',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'COMPANY_NOT_FOUND' },
+            message: { type: 'string' },
+          },
+        },
+        409: {
+          description: 'Conflict - Company is not archived',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'STATUS_CONFLICT' },
+            message: { type: 'string' },
+          },
+        },
+        500: {
+          description: 'Internal server error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string', example: 'INTERNAL_SERVER_ERROR' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, companyController.restoreCompanyHandler);
 
   /**
    * GET /api/v1/admin/companies/:companyId/users

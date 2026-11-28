@@ -75,39 +75,64 @@ export const createCompanySchema = z.object({
 });
 
 /**
+ * Helper to treat empty/whitespace-only strings as null for nullable optional fields on update
+ */
+const emptyToNull = (val) => {
+  if (val === undefined) return undefined;
+  if (val === null) return null;
+  if (typeof val === 'string' && val.trim() === '') {
+    return null;
+  }
+  return typeof val === 'string' ? val.trim() : val;
+};
+
+/**
  * Update company validation schema (partial fields)
  */
 export const updateCompanySchema = z.object({
   name: z
     .string()
+    .trim()
     .min(2, 'Company name must be at least 2 characters')
     .max(100, 'Company name must not exceed 100 characters')
     .optional(),
-  legalName: z
-    .string()
-    .min(2, 'Legal name must be at least 2 characters')
-    .max(200, 'Legal name must not exceed 200 characters')
-    .optional(),
+  legalName: z.preprocess(
+    emptyToNull,
+    z
+      .string()
+      .min(2, 'Legal name must be at least 2 characters')
+      .max(200, 'Legal name must not exceed 200 characters')
+      .nullable()
+      .optional()
+  ),
   email: z
     .string()
+    .trim()
+    .toLowerCase()
     .email('Invalid email format')
     .optional(),
   phone: z
     .string()
+    .trim()
     .min(10, 'Phone number must be at least 10 characters')
+    .max(20, 'Phone number must not exceed 20 characters')
+    .regex(/^[+]?[\d\s\-()]{10,20}$/, 'Invalid phone number format')
     .optional(),
-  website: z
-    .string()
-    .url('Invalid website URL')
-    .optional()
-    .or(z.literal('')),
-  address: z.string().max(500).optional(),
-  city: z.string().max(100).optional(),
-  state: z.string().max(100).optional(),
-  country: z.string().max(100).optional(),
-  pincode: z.string().max(20).optional(),
-  timezone: z.string().optional(),
-  currency: z.string().optional(),
+  website: z.preprocess(
+    emptyToNull,
+    z
+      .string()
+      .url('Invalid website URL')
+      .nullable()
+      .optional()
+  ),
+  address: z.preprocess(emptyToNull, z.string().max(500, 'Address must not exceed 500 characters').nullable().optional()),
+  city: z.preprocess(emptyToNull, z.string().max(100, 'City must not exceed 100 characters').nullable().optional()),
+  state: z.preprocess(emptyToNull, z.string().max(100, 'State must not exceed 100 characters').nullable().optional()),
+  country: z.preprocess(emptyToNull, z.string().max(100, 'Country must not exceed 100 characters').nullable().optional()),
+  pincode: z.preprocess(emptyToNull, z.string().max(20, 'Pincode must not exceed 20 characters').nullable().optional()),
+  timezone: z.string().trim().min(1, 'Timezone cannot be empty').max(100).optional(),
+  currency: z.string().trim().min(3, 'Currency must be at least 3 characters').max(10).optional(),
 });
 
 /**
@@ -118,6 +143,20 @@ export const changeCompanyStatusSchema = z.object({
     required_error: 'Status is required',
     invalid_type_error: 'Invalid status value',
   }),
+  reason: z.preprocess(
+    emptyToUndefined,
+    z.string().max(500, 'Reason must not exceed 500 characters').optional()
+  ),
+});
+
+/**
+ * Archive / Restore company validation schema
+ */
+export const companyLifecycleReasonSchema = z.object({
+  reason: z.preprocess(
+    emptyToUndefined,
+    z.string().max(500, 'Reason must not exceed 500 characters').optional()
+  ),
 });
 
 /**

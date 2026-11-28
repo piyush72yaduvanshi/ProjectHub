@@ -137,10 +137,18 @@ export async function updateCompanyHandler(req, reply) {
   } catch (error) {
     req.log.error({ error }, 'Failed to update company');
 
-    // Handle Zod validation errors
+    // Handle Zod validation errors (Zod v4 uses .issues; v3 used .errors)
     if (error.name === 'ZodError') {
+      const issues = error.issues || error.errors || [];
       return reply.code(400).send(
-        errorResponse('VALIDATION_ERROR', error.errors[0]?.message || 'Validation failed')
+        errorResponse('VALIDATION_ERROR', issues[0]?.message || 'Validation failed')
+      );
+    }
+
+    // Handle service-level validation errors (e.g., empty update payload)
+    if (error.statusCode === 400 && error.code === 'VALIDATION_ERROR') {
+      return reply.code(400).send(
+        errorResponse('VALIDATION_ERROR', error.message || 'Validation failed')
       );
     }
 
@@ -152,9 +160,16 @@ export async function updateCompanyHandler(req, reply) {
     }
 
     // Handle invalid UUID
-    if (error.message && error.message.includes('Invalid company ID format')) {
+    if (error.code === 'INVALID_COMPANY_ID' || (error.message && error.message.includes('Invalid company ID format'))) {
       return reply.code(400).send(
         errorResponse('INVALID_COMPANY_ID', 'Invalid company ID format')
+      );
+    }
+
+    // Handle service-level duplicate conflict errors
+    if (error.statusCode === 409 || error.code === 'DUPLICATE_ENTRY') {
+      return reply.code(409).send(
+        errorResponse('DUPLICATE_ENTRY', error.message || 'Company already exists')
       );
     }
 
@@ -179,14 +194,19 @@ export async function updateCompanyHandler(req, reply) {
 export async function changeCompanyStatusHandler(req, reply) {
   try {
     const { companyId } = req.params;
-    const { status } = req.body;
+    const { status, reason } = req.body || {};
     const adminId = req.admin.id;
     const context = {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     };
 
-    const company = await companyService.changeCompanyStatus(adminId, companyId, status, context);
+    const company = await companyService.changeCompanyStatus(
+      adminId,
+      companyId,
+      { status, reason },
+      context
+    );
 
     return reply.code(200).send(
       successResponse({ company }, 'Company status changed successfully')
@@ -194,10 +214,18 @@ export async function changeCompanyStatusHandler(req, reply) {
   } catch (error) {
     req.log.error({ error }, 'Failed to change company status');
 
-    // Handle Zod validation errors
+    // Handle Zod validation errors (Zod v4 uses .issues; v3 used .errors)
     if (error.name === 'ZodError') {
+      const issues = error.issues || error.errors || [];
       return reply.code(400).send(
-        errorResponse('VALIDATION_ERROR', error.errors[0]?.message || 'Invalid status value')
+        errorResponse('VALIDATION_ERROR', issues[0]?.message || 'Invalid status value')
+      );
+    }
+
+    // Handle status conflict / duplicate status update
+    if (error.statusCode === 409 || error.code === 'STATUS_CONFLICT') {
+      return reply.code(409).send(
+        errorResponse('STATUS_CONFLICT', error.message)
       );
     }
 
@@ -216,7 +244,7 @@ export async function changeCompanyStatusHandler(req, reply) {
     }
 
     // Handle invalid UUID
-    if (error.message && error.message.includes('Invalid company ID format')) {
+    if (error.code === 'INVALID_COMPANY_ID' || (error.message && error.message.includes('Invalid company ID format'))) {
       return reply.code(400).send(
         errorResponse('INVALID_COMPANY_ID', 'Invalid company ID format')
       );
@@ -225,6 +253,104 @@ export async function changeCompanyStatusHandler(req, reply) {
     return reply.code(500).send(
       errorResponse('INTERNAL_SERVER_ERROR', 'Failed to change company status')
     );
+  }
+}
+
+/**
+ * Shared error handler for archive/restore lifecycle endpoints
+ */
+function handleLifecycleError(error, req, reply, fallbackMessage) {
+  req.log.error({ error }, fallbackMessage);
+
+  if (error.name === 'ZodError') {
+    const issues = error.issues || error.errors || [];
+    return reply.code(400).send(
+      errorResponse('VALIDATION_ERROR', issues[0]?.message || 'Validation failed')
+    );
+  }
+
+  if (error.statusCode === 409 || error.code === 'STATUS_CONFLICT' || error.code === 'DEPENDENCY_CONFLICT') {
+    return reply.code(409).send(
+      errorResponse(error.code || 'STATUS_CONFLICT', error.message)
+    );
+  }
+
+  if (error.code === 'INVALID_STATUS_TRANSITION') {
+    return reply.code(400).send(
+      errorResponse('INVALID_STATUS_TRANSITION', error.message)
+    );
+  }
+
+  if (error.statusCode === 404 || error.code === 'COMPANY_NOT_FOUND') {
+    return reply.code(404).send(
+      errorResponse('COMPANY_NOT_FOUND', 'Company not found')
+    );
+  }
+
+  if (error.code === 'INVALID_COMPANY_ID' || (error.message && error.message.includes('Invalid company ID format'))) {
+    return reply.code(400).send(
+      errorResponse('INVALID_COMPANY_ID', 'Invalid company ID format')
+    );
+  }
+
+  return reply.code(500).send(
+    errorResponse('INTERNAL_SERVER_ERROR', fallbackMessage)
+  );
+}
+
+/**
+ * POST /api/v1/admin/companies/:companyId/archive
+ * Archive an eligible company
+ */
+export async function archiveCompanyHandler(req, reply) {
+  try {
+    const { companyId } = req.params;
+    const adminId = req.admin.id;
+    const context = {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    };
+
+    const company = await companyService.archiveCompany(
+      adminId,
+      companyId,
+      req.body || {},
+      context
+    );
+
+    return reply.code(200).send(
+      successResponse({ company }, 'Company archived successfully')
+    );
+  } catch (error) {
+    return handleLifecycleError(error, req, reply, 'Failed to archive company');
+  }
+}
+
+/**
+ * POST /api/v1/admin/companies/:companyId/restore
+ * Restore an archived company
+ */
+export async function restoreCompanyHandler(req, reply) {
+  try {
+    const { companyId } = req.params;
+    const adminId = req.admin.id;
+    const context = {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    };
+
+    const company = await companyService.restoreCompany(
+      adminId,
+      companyId,
+      req.body || {},
+      context
+    );
+
+    return reply.code(200).send(
+      successResponse({ company }, 'Company restored successfully')
+    );
+  } catch (error) {
+    return handleLifecycleError(error, req, reply, 'Failed to restore company');
   }
 }
 
