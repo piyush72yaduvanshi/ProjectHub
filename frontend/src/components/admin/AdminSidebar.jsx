@@ -13,6 +13,7 @@ import {
   Repeat,
   CreditCard,
   Activity,
+  BarChart3,
 } from 'lucide-react';
 
 export default function AdminSidebar() {
@@ -46,6 +47,11 @@ export default function AdminSidebar() {
       name: 'Operations',
       path: '/admin/operations',
       icon: Activity,
+    },
+    {
+      name: 'Analytics',
+      path: '/admin/analytics',
+      icon: BarChart3,
     },
   ];
 

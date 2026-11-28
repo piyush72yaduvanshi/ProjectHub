@@ -12,6 +12,7 @@ import sensiblePlugin from './plugins/sensible.js';
 import swaggerPlugin from './plugins/swagger.js';
 import authPlugin from './plugins/auth.js';
 import adminAuthPlugin from './plugins/adminAuth.js';
+import observabilityPlugin from './plugins/observability.js';
 
 // Routes
 import healthRoutes from './routes/health.js';
@@ -41,6 +42,8 @@ import tenantCalendarRoutes from './module/tenant/calendar/calendar.routes.js';
 import tenantIntegrationRoutes from './module/tenant/integrations/integrations.routes.js';
 import customerPortalRoutes from './module/customer/customer.routes.js';
 import platformOpsExtendedRoutes from './module/admin/operations/platformOps.routes.js';
+import adminAnalyticsRoutes from './module/admin/analytics/analytics.routes.js';
+import tenantAnalyticsRoutes from './module/tenant/analytics/analytics.routes.js';
 import { registerWsPlugin } from './module/realtime/wsHub.js';
 import webhookRoutes from './module/billing/webhook.routes.js';
 import { startBillingJobScheduler } from './jobs/billingJobs.js';
@@ -60,6 +63,7 @@ import adminOperationsRoutes from './module/admin/operations/operations.routes.j
 
 // ─── Fastify Instance with Pino Logger ──────────────────────────────────────
 const fastify = Fastify({
+  bodyLimit: 16 * 1024 * 1024, // 16MB cap for JSON/base64 uploads
   logger: {
     level: env.NODE_ENV === 'production' ? 'info' : 'debug',
     transport: env.NODE_ENV === 'development'
@@ -85,6 +89,7 @@ await fastify.register(sensiblePlugin);
 await fastify.register(swaggerPlugin);
 await fastify.register(authPlugin);
 await fastify.register(adminAuthPlugin);
+await fastify.register(observabilityPlugin);
 await registerWsPlugin(fastify);
 
 // ─── Register Base Routes ───────────────────────────────────────────────────
@@ -112,6 +117,7 @@ await fastify.register(tenantChatRoutes, { prefix: '/api/v1/tenant/chat' });
 await fastify.register(tenantSupportRoutes, { prefix: '/api/v1/tenant/support' });
 await fastify.register(tenantCalendarRoutes, { prefix: '/api/v1/tenant/calendar' });
 await fastify.register(tenantIntegrationRoutes, { prefix: '/api/v1/tenant/integrations' });
+await fastify.register(tenantAnalyticsRoutes, { prefix: '/api/v1/tenant/analytics' });
 await fastify.register(customerPortalRoutes, { prefix: '/api/v1/customer' });
 await fastify.register(webhookRoutes, { prefix: '/api/v1/webhooks' });
 
@@ -130,6 +136,7 @@ await fastify.register(adminAuditRoutes, { prefix: '/api/v1/admin/audit' });
 await fastify.register(adminSettingsRoutes, { prefix: '/api/v1/admin/settings' });
 await fastify.register(adminOperationsRoutes, { prefix: '/api/v1/admin/operations' });
 await fastify.register(platformOpsExtendedRoutes, { prefix: '/api/v1/admin/operations' });
+await fastify.register(adminAnalyticsRoutes, { prefix: '/api/v1/admin/analytics' });
 
 // ─── Startup Hook: Connect Infrastructure ───────────────────────────────────
 fastify.addHook('onReady', async () => {

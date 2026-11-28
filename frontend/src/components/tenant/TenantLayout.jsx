@@ -26,6 +26,7 @@ import {
   LifeBuoy,
   Calendar,
   KeyRound,
+  BarChart3,
 } from 'lucide-react';
 
 export default function TenantLayout({ children }) {
@@ -68,6 +69,7 @@ export default function TenantLayout({ children }) {
 
   const navItems = [
     { name: 'Project Dashboard', path: '/workspace/dashboard', icon: LayoutDashboard },
+    { name: 'Analytics', path: '/workspace/analytics', icon: BarChart3 },
     { name: 'Projects', path: '/workspace/projects', icon: FolderKanban },
     { name: 'Intake & Clients', path: '/workspace/intake', icon: Inbox },
     { name: 'Quotations', path: '/workspace/quotations', icon: FileSpreadsheet },

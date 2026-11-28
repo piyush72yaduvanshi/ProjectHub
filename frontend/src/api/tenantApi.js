@@ -246,3 +246,9 @@ export const customerPortalApi = {
   createTicket: (custToken, data) =>
     api.post('/customer/tickets', data, { headers: { Authorization: `Bearer ${custToken}` } }),
 };
+
+export const tenantAnalyticsService = {
+  getOverview: (range = '30d') => api.get(`/tenant/analytics/overview?range=${range}`),
+  exportCsv: (range = '30d') =>
+    api.get(`/tenant/analytics/export?range=${range}`, { responseType: 'text' }),
+};

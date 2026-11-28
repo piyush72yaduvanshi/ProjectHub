@@ -53,6 +53,11 @@ const envSchema = z.object({
   PLATFORM_GSTIN: z.string().default("27AABCP1234F1Z5"),
   PLATFORM_STATE_CODE: z.string().default("27"),
   GST_DEFAULT_RATE: z.coerce.number().default(18),
+
+  // Security & Rate Limiting
+  CORS_ORIGIN: z.string().default("http://localhost:5173,http://localhost:5174"),
+  RATE_LIMIT_MAX: z.coerce.number().default(300),
+  RATE_LIMIT_AUTH_MAX: z.coerce.number().default(30),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -60,6 +65,13 @@ const parsed = envSchema.safeParse(process.env);
 if (!parsed.success) {
   console.error("❌ Invalid environment variables:", parsed.error.format());
   process.exit(1);
+}
+
+if (parsed.data.NODE_ENV === "production") {
+  if (parsed.data.JWT_SECRET.includes("super_secret_jwt_key_projecthub")) {
+    console.error("❌ Production requires a strong, unique JWT_SECRET");
+    process.exit(1);
+  }
 }
 
 export const env = parsed.data;

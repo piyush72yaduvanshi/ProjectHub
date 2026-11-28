@@ -304,4 +304,10 @@ export const adminOperationsService = {
   runJob: (jobName) => adminApi.post(`/admin/operations/jobs/${jobName}/run`),
 };
 
+export const adminAnalyticsService = {
+  getOverview: (range = '30d') => adminApi.get(`/admin/analytics/overview?range=${range}`),
+  exportCsv: (range = '30d') =>
+    adminApi.get(`/admin/analytics/export?range=${range}`, { responseType: 'text' }),
+};
+
 export default adminApi;
