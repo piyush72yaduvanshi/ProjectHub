@@ -160,6 +160,20 @@ export const companyLifecycleReasonSchema = z.object({
 });
 
 /**
+ * Change company user account status validation schema
+ */
+export const changeCompanyUserStatusSchema = z.object({
+  status: z.enum(['INVITED', 'ACTIVE', 'SUSPENDED', 'INACTIVE', 'DELETED'], {
+    required_error: 'Status is required',
+    invalid_type_error: 'Invalid user status value',
+  }),
+  reason: z.preprocess(
+    emptyToUndefined,
+    z.string().max(500, 'Reason must not exceed 500 characters').optional()
+  ),
+});
+
+/**
  * Pagination validation schema
  */
 export const paginationSchema = z.object({

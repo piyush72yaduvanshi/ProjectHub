@@ -11,6 +11,7 @@ import {
   updateCompanySchema,
   changeCompanyStatusSchema,
   companyLifecycleReasonSchema,
+  changeCompanyUserStatusSchema,
 } from '../../../validators/admin.validator.js';
 
 // Valid CompanyStatus enum values from Prisma schema
@@ -24,6 +25,15 @@ const VALID_USER_STATUSES = ['INVITED', 'ACTIVE', 'SUSPENDED', 'INACTIVE', 'DELE
 
 // Valid user sort fields (allowlist)
 const VALID_USER_SORT_FIELDS = ['createdAt', 'name', 'email', 'status', 'lastLoginAt'];
+
+// Allowed user account status transitions
+const USER_STATUS_TRANSITIONS = {
+  ACTIVE: ['SUSPENDED', 'INACTIVE'],
+  SUSPENDED: ['ACTIVE', 'INACTIVE'],
+  INACTIVE: ['ACTIVE'],
+  INVITED: [],
+  DELETED: [],
+};
 
 // Status transition rules
 const STATUS_TRANSITIONS = {
@@ -726,6 +736,134 @@ export async function getCompanyUserDetails(companyId, userId) {
       })),
     },
   };
+}
+
+/**
+ * Determine semantic audit action for user account status change
+ */
+function getUserStatusAuditAction(newStatus) {
+  if (newStatus === 'SUSPENDED') return 'USER_SUSPENDED';
+  if (newStatus === 'INACTIVE') return 'USER_DEACTIVATED';
+  if (newStatus === 'ACTIVE') return 'USER_REACTIVATED';
+  return 'USER_STATUS_CHANGED';
+}
+
+/**
+ * Change a company user's account status (Suspend, Deactivate, Reactivate)
+ * Revokes active sessions when suspending or deactivating, and writes PlatformAuditLog atomically.
+ * @param {string} adminId - Admin UUID
+ * @param {string} companyId - Company UUID
+ * @param {string} userId - User UUID
+ * @param {Object} payload - { status, reason }
+ * @param {Object} context - Request context (ipAddress, userAgent)
+ * @returns {Promise<Object>} Updated safe user
+ */
+export async function changeCompanyUserStatus(
+  adminId,
+  companyId,
+  userId,
+  payload = {},
+  context = {}
+) {
+  if (!UUID_REGEX.test(companyId)) {
+    const error = new Error('Invalid company ID format');
+    error.statusCode = 400;
+    error.code = 'INVALID_COMPANY_ID';
+    throw error;
+  }
+
+  if (!UUID_REGEX.test(userId)) {
+    const error = new Error('Invalid user ID format');
+    error.statusCode = 400;
+    error.code = 'INVALID_USER_ID';
+    throw error;
+  }
+
+  const { status: validatedStatus, reason } = changeCompanyUserStatusSchema.parse(
+    payload || {}
+  );
+
+  return await prisma.$transaction(async (tx) => {
+    const company = await companyRepository.getCompanyById(companyId, tx);
+    if (!company) {
+      const error = new Error('Company not found');
+      error.statusCode = 404;
+      error.code = 'COMPANY_NOT_FOUND';
+      throw error;
+    }
+
+    const existingUser = await companyRepository.getCompanyUserById(companyId, userId, tx);
+    if (!existingUser) {
+      const error = new Error('User not found in this company');
+      error.statusCode = 404;
+      error.code = 'USER_NOT_FOUND';
+      throw error;
+    }
+
+    if (existingUser.status === validatedStatus) {
+      const error = new Error(`User is already in ${validatedStatus} status`);
+      error.statusCode = 409;
+      error.code = 'STATUS_CONFLICT';
+      throw error;
+    }
+
+    const allowedTransitions = USER_STATUS_TRANSITIONS[existingUser.status] || [];
+    if (!allowedTransitions.includes(validatedStatus)) {
+      const error = new Error(
+        `Invalid user status transition from ${existingUser.status} to ${validatedStatus}. Allowed: ${allowedTransitions.join(', ') || 'none'}`
+      );
+      error.statusCode = 400;
+      error.code = 'INVALID_STATUS_TRANSITION';
+      throw error;
+    }
+
+    const updatedUser = await companyRepository.updateCompanyUserStatus(
+      companyId,
+      userId,
+      validatedStatus,
+      existingUser.status,
+      tx
+    );
+
+    if (!updatedUser) {
+      const error = new Error(
+        'User status was modified concurrently. Please refresh and try again.'
+      );
+      error.statusCode = 409;
+      error.code = 'STATUS_CONFLICT';
+      throw error;
+    }
+
+    let revokedSessionsCount = 0;
+    if (validatedStatus === 'SUSPENDED' || validatedStatus === 'INACTIVE') {
+      revokedSessionsCount = await companyRepository.revokeUserActiveSessions(
+        companyId,
+        userId,
+        tx
+      );
+    }
+
+    await createAuditLog(
+      {
+        adminId,
+        companyId,
+        action: getUserStatusAuditAction(validatedStatus),
+        entityType: 'User',
+        entityId: userId,
+        oldValues: { status: existingUser.status },
+        newValues: {
+          status: updatedUser.status,
+          ...(reason ? { reason } : {}),
+          ...(revokedSessionsCount > 0 ? { revokedSessionsCount } : {}),
+        },
+        ipAddress: context.ipAddress || null,
+        userAgent: context.userAgent || null,
+      },
+      tx
+    );
+
+    return updatedUser;
+  });
 }
 
 /**

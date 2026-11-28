@@ -476,10 +476,11 @@ export async function getCompanyUsers(
  * Never selects sensitive authentication fields (passwordHash, tokens, etc.)
  * @param {string} companyId - Company UUID
  * @param {string} userId - User UUID
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
  * @returns {Promise<Object|null>} Safe user details or null
  */
-export async function getCompanyUserById(companyId, userId) {
-  return await prisma.user.findFirst({
+export async function getCompanyUserById(companyId, userId, tx = prisma) {
+  return await tx.user.findFirst({
     where: {
       id: userId,
       companyId,
@@ -564,6 +565,77 @@ export async function getCompanyUserById(companyId, userId) {
       },
     },
   });
+}
+
+/**
+ * Update a company user's status with optimistic concurrency and tenant isolation
+ * @param {string} companyId - Company UUID
+ * @param {string} userId - User UUID
+ * @param {string} newStatus - Target UserStatus
+ * @param {string} expectedCurrentStatus - Expected current status
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
+ * @returns {Promise<Object|null>} Updated safe user or null if conflict
+ */
+export async function updateCompanyUserStatus(
+  companyId,
+  userId,
+  newStatus,
+  expectedCurrentStatus,
+  tx = prisma
+) {
+  const result = await tx.user.updateMany({
+    where: {
+      id: userId,
+      companyId,
+      deletedAt: null,
+      status: expectedCurrentStatus,
+    },
+    data: { status: newStatus },
+  });
+
+  if (result.count === 0) {
+    return null;
+  }
+
+  return await tx.user.findFirst({
+    where: { id: userId, companyId, deletedAt: null },
+    select: {
+      id: true,
+      companyId: true,
+      name: true,
+      email: true,
+      phone: true,
+      avatarUrl: true,
+      status: true,
+      scope: true,
+      lastLoginAt: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  });
+}
+
+/**
+ * Revoke all active sessions for a user across Session and UserSession tables
+ * @param {string} companyId - Company UUID
+ * @param {string} userId - User UUID
+ * @param {Object} [tx=prisma] - Prisma client or transaction client
+ * @returns {Promise<number>} Total revoked sessions count
+ */
+export async function revokeUserActiveSessions(companyId, userId, tx = prisma) {
+  const now = new Date();
+  const [sessionsRes, userSessionsRes] = await Promise.all([
+    tx.session.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: now },
+    }),
+    tx.userSession.updateMany({
+      where: { userId, companyId, revokedAt: null },
+      data: { revokedAt: now },
+    }),
+  ]);
+
+  return (sessionsRes?.count || 0) + (userSessionsRes?.count || 0);
 }
 
 /**

@@ -206,6 +206,26 @@ export const adminCompanyService = {
     const response = await adminApi.get(`/admin/companies/${companyId}/users/${userId}`);
     return response;
   },
+
+  /**
+   * Change a company user's account status (Super Admin only)
+   * @param {string} companyId - Company UUID
+   * @param {string} userId - User UUID
+   * @param {string} status - Target status (SUSPENDED, INACTIVE, ACTIVE)
+   * @param {string} [reason] - Optional reason for audit log
+   * @returns {Promise<Object>}
+   */
+  changeUserStatus: async (companyId, userId, status, reason) => {
+    const payload = { status };
+    if (reason && reason.trim()) {
+      payload.reason = reason.trim();
+    }
+    const response = await adminApi.patch(
+      `/admin/companies/${companyId}/users/${userId}/status`,
+      payload
+    );
+    return response;
+  },
 };
 
 export default adminApi;

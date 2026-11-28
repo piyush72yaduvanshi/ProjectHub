@@ -1052,6 +1052,129 @@ export default async function companyRoutes(fastify, options) {
   }, companyController.getCompanyUserDetailsHandler);
 
   /**
+   * PATCH /api/v1/admin/companies/:companyId/users/:userId/status
+   * Change a company user's account status (Suspend, Deactivate, Reactivate)
+   * Requires Super Admin authentication and authorization
+   */
+  fastify.patch('/:companyId/users/:userId/status', {
+    preHandler: [fastify.requireSuperAdmin],
+    schema: {
+      tags: ['Admin Companies'],
+      summary: 'Change company user status',
+      description: 'Suspend, deactivate, or reactivate a company user account with session revocation and audit logging (Super Admin only)',
+      params: {
+        type: 'object',
+        required: ['companyId', 'userId'],
+        properties: {
+          companyId: { type: 'string', description: 'Company UUID' },
+          userId: { type: 'string', description: 'User UUID' },
+        },
+      },
+      body: {
+        type: 'object',
+        required: ['status'],
+        properties: {
+          status: {
+            type: 'string',
+            enum: ['INVITED', 'ACTIVE', 'SUSPENDED', 'INACTIVE', 'DELETED'],
+            description: 'Target user account status',
+          },
+          reason: {
+            type: 'string',
+            maxLength: 500,
+            description: 'Optional reason for audit log',
+          },
+        },
+      },
+      response: {
+        200: {
+          description: 'Company user status updated successfully',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: true },
+            message: { type: 'string', example: 'Company user status updated successfully' },
+            data: {
+              type: 'object',
+              properties: {
+                user: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    companyId: { type: 'string' },
+                    name: { type: 'string' },
+                    email: { type: 'string' },
+                    phone: { type: ['string', 'null'] },
+                    avatarUrl: { type: ['string', 'null'] },
+                    status: { type: 'string' },
+                    scope: { type: 'string' },
+                    lastLoginAt: { type: ['string', 'null'], format: 'date-time' },
+                    createdAt: { type: 'string', format: 'date-time' },
+                    updatedAt: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        400: {
+          description: 'Bad Request - Invalid ID, status, or transition',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        401: {
+          description: 'Unauthorized',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        403: {
+          description: 'Forbidden - Requires SUPER_ADMIN role',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        404: {
+          description: 'Company or user not found',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        409: {
+          description: 'Conflict - Already in requested status or concurrent modification',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+        500: {
+          description: 'Internal server error',
+          type: 'object',
+          properties: {
+            success: { type: 'boolean', example: false },
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, companyController.changeCompanyUserStatusHandler);
+
+  /**
    * GET /api/v1/admin/companies/:companyId/projects
    * List company projects
    * Requires Platform Admin authentication

@@ -5,6 +5,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { adminCompanyService } from '../../api/adminApi';
+import { useAdminAuth } from '../../context/AdminAuthContext';
+import CompanyUserStatusModal from './CompanyUserStatusModal';
 import {
   X,
   ArrowLeft,
@@ -20,6 +22,10 @@ import {
   RefreshCw,
   Loader2,
   UserCheck,
+  PauseCircle,
+  UserX,
+  RotateCcw,
+  CheckCircle2,
 } from 'lucide-react';
 
 const USER_STATUS_COLORS = {
@@ -35,10 +41,19 @@ export default function CompanyUserDetailsModal({
   companyId,
   userId,
   onClose,
+  onStatusUpdated,
 }) {
+  const { admin } = useAdminAuth();
+  const isSuperAdmin = admin?.role === 'SUPER_ADMIN';
+
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [statusModalState, setStatusModalState] = useState({
+    isOpen: false,
+    targetStatus: null,
+  });
+  const [successMessage, setSuccessMessage] = useState(null);
 
   const fetchUserDetails = async () => {
     if (!companyId || !userId) return;
@@ -65,16 +80,61 @@ export default function CompanyUserDetailsModal({
 
   useEffect(() => {
     if (isOpen && companyId && userId) {
+      setSuccessMessage(null);
       fetchUserDetails();
     } else if (!isOpen) {
       setUser(null);
       setError(null);
+      setSuccessMessage(null);
+      setStatusModalState({ isOpen: false, targetStatus: null });
     }
   }, [isOpen, companyId, userId]);
 
   if (!isOpen) {
     return null;
   }
+
+  const getEligibleUserActions = (status) => {
+    if (status === 'ACTIVE') {
+      return [
+        {
+          label: 'Suspend',
+          targetStatus: 'SUSPENDED',
+          Icon: PauseCircle,
+          className:
+            'text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/30',
+        },
+        {
+          label: 'Deactivate',
+          targetStatus: 'INACTIVE',
+          Icon: UserX,
+          className:
+            'text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/30',
+        },
+      ];
+    }
+    if (status === 'SUSPENDED' || status === 'INACTIVE') {
+      return [
+        {
+          label: 'Reactivate',
+          targetStatus: 'ACTIVE',
+          Icon: RotateCcw,
+          className:
+            'text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30',
+        },
+      ];
+    }
+    return [];
+  };
+
+  const handleStatusSuccess = async (updatedUser) => {
+    setStatusModalState({ isOpen: false, targetStatus: null });
+    setSuccessMessage(`Account status updated to ${updatedUser.status}.`);
+    await fetchUserDetails();
+    if (onStatusUpdated) {
+      await onStatusUpdated();
+    }
+  };
 
   const formatDateTime = (dateString) => {
     if (!dateString) return 'Never';
@@ -155,8 +215,25 @@ export default function CompanyUserDetailsModal({
             </div>
           ) : user ? (
             <>
+              {successMessage && (
+                <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                    <p className="text-xs text-emerald-300">{successMessage}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSuccessMessage(null)}
+                    className="text-emerald-400 hover:text-emerald-300 p-1 rounded transition"
+                    aria-label="Dismiss notification"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* Profile Header */}
-              <div className="flex items-start justify-between gap-4 bg-slate-950/50 border border-slate-800 rounded-xl p-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-950/50 border border-slate-800 rounded-xl p-4">
                 <div className="flex items-center gap-4">
                   <div className="w-12 h-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 font-bold text-lg flex-shrink-0">
                     {user.name?.charAt(0).toUpperCase() || 'U'}
@@ -169,14 +246,33 @@ export default function CompanyUserDetailsModal({
                   </div>
                 </div>
 
-                <span
-                  className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium border ${
-                    USER_STATUS_COLORS[user.status] ||
-                    'bg-slate-500/10 text-slate-400 border-slate-500/20'
-                  }`}
-                >
-                  {user.status}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium border ${
+                      USER_STATUS_COLORS[user.status] ||
+                      'bg-slate-500/10 text-slate-400 border-slate-500/20'
+                    }`}
+                  >
+                    {user.status}
+                  </span>
+
+                  {isSuperAdmin &&
+                    getEligibleUserActions(user.status).map(
+                      ({ label, targetStatus, Icon, className }) => (
+                        <button
+                          key={targetStatus}
+                          type="button"
+                          onClick={() =>
+                            setStatusModalState({ isOpen: true, targetStatus })
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border rounded-lg transition cursor-pointer ${className}`}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                          <span>{label}</span>
+                        </button>
+                      )
+                    )}
+                </div>
               </div>
 
               {/* Contact & Association */}
@@ -344,6 +440,15 @@ export default function CompanyUserDetailsModal({
           </button>
         </div>
       </div>
+
+      <CompanyUserStatusModal
+        isOpen={statusModalState.isOpen}
+        companyId={companyId}
+        user={user}
+        targetStatus={statusModalState.targetStatus}
+        onClose={() => setStatusModalState({ isOpen: false, targetStatus: null })}
+        onSuccess={handleStatusSuccess}
+      />
     </div>
   );
 }

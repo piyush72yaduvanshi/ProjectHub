@@ -7,7 +7,9 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import CompanyUserDetailsModal from '../../components/admin/CompanyUserDetailsModal';
+import CompanyUserStatusModal from '../../components/admin/CompanyUserStatusModal';
 import { adminCompanyService } from '../../api/adminApi';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import {
   ArrowLeft,
   Search,
@@ -19,6 +21,11 @@ import {
   Users,
   Eye,
   ArrowUpDown,
+  PauseCircle,
+  UserX,
+  RotateCcw,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 
 const USER_STATUSES = ['ACTIVE', 'INVITED', 'SUSPENDED', 'INACTIVE', 'DELETED'];
@@ -41,6 +48,8 @@ const USER_STATUS_COLORS = {
 
 export default function AdminCompanyUsersPage() {
   const { companyId } = useParams();
+  const { admin } = useAdminAuth();
+  const isSuperAdmin = admin?.role === 'SUPER_ADMIN';
 
   const [company, setCompany] = useState(null);
   const [users, setUsers] = useState([]);
@@ -65,6 +74,14 @@ export default function AdminCompanyUsersPage() {
 
   // Individual user details modal
   const [selectedUserId, setSelectedUserId] = useState(null);
+
+  // User status change modal
+  const [statusModalState, setStatusModalState] = useState({
+    isOpen: false,
+    user: null,
+    targetStatus: null,
+  });
+  const [successMessage, setSuccessMessage] = useState(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -142,6 +159,47 @@ export default function AdminCompanyUsersPage() {
     setCurrentPage(1);
   };
 
+  const getEligibleUserActions = (status) => {
+    if (status === 'ACTIVE') {
+      return [
+        {
+          label: 'Suspend',
+          targetStatus: 'SUSPENDED',
+          Icon: PauseCircle,
+          className:
+            'text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/20',
+        },
+        {
+          label: 'Deactivate',
+          targetStatus: 'INACTIVE',
+          Icon: UserX,
+          className:
+            'text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/20',
+        },
+      ];
+    }
+    if (status === 'SUSPENDED' || status === 'INACTIVE') {
+      return [
+        {
+          label: 'Reactivate',
+          targetStatus: 'ACTIVE',
+          Icon: RotateCcw,
+          className:
+            'text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/20',
+        },
+      ];
+    }
+    return [];
+  };
+
+  const handleStatusSuccess = async (updatedUser) => {
+    setStatusModalState({ isOpen: false, user: null, targetStatus: null });
+    setSuccessMessage(
+      `User "${updatedUser.name}" status updated to ${updatedUser.status}.`
+    );
+    await fetchCompanyUsers();
+  };
+
   return (
     <AdminLayout>
       <div className="p-6 max-w-7xl mx-auto">
@@ -161,12 +219,30 @@ export default function AdminCompanyUsersPage() {
                 {company ? `${company.name} — Users` : 'Company Users'}
               </h1>
               <p className="text-sm text-slate-400">
-                Read-only directory of tenant users
+                Directory of tenant users
                 {company?.slug ? ` · @${company.slug}` : ''}
               </p>
             </div>
           </div>
         </div>
+
+        {/* Success Feedback */}
+        {successMessage && (
+          <div className="mb-6 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+              <p className="text-sm text-emerald-300">{successMessage}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSuccessMessage(null)}
+              className="text-emerald-400 hover:text-emerald-300 p-1 rounded-lg transition"
+              aria-label="Dismiss notification"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Search, Filters & Sorting */}
         <div className="mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -408,14 +484,36 @@ export default function AdminCompanyUsersPage() {
                         </p>
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedUserId(user.id)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-400 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 rounded-lg transition cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Details</span>
-                        </button>
+                        <div className="inline-flex items-center gap-2">
+                          {isSuperAdmin &&
+                            getEligibleUserActions(user.status).map(
+                              ({ label, targetStatus, Icon, className }) => (
+                                <button
+                                  key={targetStatus}
+                                  type="button"
+                                  onClick={() =>
+                                    setStatusModalState({
+                                      isOpen: true,
+                                      user,
+                                      targetStatus,
+                                    })
+                                  }
+                                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border rounded-lg transition cursor-pointer ${className}`}
+                                >
+                                  <Icon className="w-3.5 h-3.5" />
+                                  <span>{label}</span>
+                                </button>
+                              )
+                            )}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedUserId(user.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-400 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 rounded-lg transition cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Details</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -470,6 +568,18 @@ export default function AdminCompanyUsersPage() {
         companyId={companyId}
         userId={selectedUserId}
         onClose={() => setSelectedUserId(null)}
+        onStatusUpdated={fetchCompanyUsers}
+      />
+
+      <CompanyUserStatusModal
+        isOpen={statusModalState.isOpen}
+        companyId={companyId}
+        user={statusModalState.user}
+        targetStatus={statusModalState.targetStatus}
+        onClose={() =>
+          setStatusModalState({ isOpen: false, user: null, targetStatus: null })
+        }
+        onSuccess={handleStatusSuccess}
       />
     </AdminLayout>
   );
