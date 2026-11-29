@@ -26,6 +26,7 @@ import {
   requireTenantPermission,
 } from '../shared/tenant.helpers.js';
 import { sendBillingEmail } from '../../../utils/email.js';
+import { validateCouponForAmount } from '../../site/siteConfig.service.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -232,6 +233,21 @@ export default async function tenantBillingRoutes(fastify) {
     }
   );
 
+  // Validate promotional coupon code
+  fastify.post(
+    '/validate-coupon',
+    { preHandler: [fastify.authenticate] },
+    async (req, reply) => {
+      try {
+        const { code, amount = 0 } = req.body || {};
+        const result = await validateCouponForAmount(code, Number(amount) || 0);
+        return reply.code(200).send(successResponse(result, 'Coupon applied'));
+      } catch (err) {
+        return handleErr(err, req, reply, 'Invalid coupon code');
+      }
+    }
+  );
+
   // Subscribe to a plan (creates subscription + GST invoice + payment order)
   fastify.post(
     '/subscribe',
@@ -239,8 +255,14 @@ export default async function tenantBillingRoutes(fastify) {
     async (req, reply) => {
       try {
         const companyId = req.user.companyId;
-        const { planId, billingInterval = 'MONTHLY', buyerGstin = '', buyerStateCode = '', startTrial = false } =
-          req.body || {};
+        const {
+          planId,
+          billingInterval = 'MONTHLY',
+          buyerGstin = '',
+          buyerStateCode = '',
+          startTrial = false,
+          couponCode = '',
+        } = req.body || {};
 
         if (!planId || !UUID_REGEX.test(planId)) {
           return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'Valid planId is required'));
@@ -270,6 +292,11 @@ export default async function tenantBillingRoutes(fastify) {
 
         const basePrice = getPlanPrice(plan, billingInterval);
         const isTrial = Boolean(startTrial && plan.trialDays > 0);
+        const couponInfo =
+          !isTrial && couponCode && basePrice > 0
+            ? await validateCouponForAmount(couponCode, basePrice)
+            : { valid: false, discountAmount: 0, finalAmount: basePrice };
+        const effectiveBase = isTrial ? 0 : couponInfo.finalAmount;
         const now = new Date();
         const trialEnd = isTrial ? new Date(now.getTime() + plan.trialDays * 24 * 60 * 60 * 1000) : null;
         const periodEnd = isTrial ? trialEnd : addBillingPeriod(now, billingInterval);
@@ -277,7 +304,7 @@ export default async function tenantBillingRoutes(fastify) {
         const gst = isTrial
           ? calculateGstBreakdown({ baseAmount: 0, isTaxExempt: true })
           : calculateGstBreakdown({
-              baseAmount: basePrice,
+              baseAmount: effectiveBase,
               buyerGstin,
               buyerStateCode,
             });

@@ -252,3 +252,8 @@ export const tenantAnalyticsService = {
   exportCsv: (range = '30d') =>
     api.get(`/tenant/analytics/export?range=${range}`, { responseType: 'text' }),
 };
+
+export const publicSiteService = {
+  getSiteConfig: () => api.get('/public/site-config'),
+  validateCoupon: (code, amount) => api.post('/tenant/billing/validate-coupon', { code, amount }),
+};

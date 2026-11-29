@@ -2,7 +2,15 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, CheckCircle2, ShieldCheck, Zap } from 'lucide-react';
 
-export default function Hero() {
+export default function Hero({ heroConfig }) {
+  const badge = heroConfig?.badge || 'Build faster. Ship smarter.';
+  const titleLine1 = heroConfig?.titleLine1 || 'Build, Ship, and Scale';
+  const titleLine2 = heroConfig?.titleLine2 || 'Without the Complexity.';
+  const subtitle =
+    heroConfig?.subtitle ||
+    'Everything you need to plan, build, document, and launch modern products from one powerful, unified platform.';
+  const primaryCtaText = heroConfig?.primaryCtaText || 'Get Started Free';
+  const secondaryCtaText = heroConfig?.secondaryCtaText || 'Documentation';
   return (
     <section className="relative pt-18 sm:pt-28 pb-14 sm:pb-20 overflow-hidden">
       {/* Classy Multi-layer Ambient Mesh (Rich sapphire, electric indigo, and royal violet) */}
@@ -19,7 +27,7 @@ export default function Hero() {
         <div className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full text-xs font-semibold bg-white/90 backdrop-blur-md text-indigo-900 border border-indigo-200/80 shadow-sm shadow-indigo-500/5 mb-8 hover:border-indigo-300 transition-all cursor-default group">
           <div className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse" />
           <span className="bg-gradient-to-r from-indigo-950 to-indigo-700 bg-clip-text text-transparent">
-            Build faster. Ship smarter.
+            {badge}
           </span>
           <span className="text-slate-300">•</span>
           <span className="text-indigo-600 font-mono text-[11px] group-hover:translate-x-0.5 transition-transform flex items-center gap-1">
@@ -29,15 +37,15 @@ export default function Hero() {
 
         {/* Main Heading with Classy Dual-Tone Typography */}
         <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-slate-950 leading-[1.1]">
-          Build, Ship, and Scale <br className="hidden sm:inline" />
+          {titleLine1} <br className="hidden sm:inline" />
           <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 bg-clip-text text-transparent drop-shadow-xs">
-            Without the Complexity.
+            {titleLine2}
           </span>
         </h1>
 
         {/* Description */}
         <p className="mt-6 text-lg sm:text-xl text-slate-600 max-w-2xl mx-auto font-normal leading-relaxed">
-          Everything you need to plan, build, document, and launch modern products from one powerful, unified platform.
+          {subtitle}
         </p>
 
         {/* Hero CTA Buttons */}
@@ -46,7 +54,7 @@ export default function Hero() {
             to="/signup"
             className="w-full sm:w-auto px-8 py-3.5 text-sm font-semibold text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:via-indigo-700 hover:to-indigo-800 rounded-xl shadow-lg shadow-indigo-600/25 hover:shadow-indigo-600/35 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 flex items-center justify-center gap-2 group"
           >
-            <span>Get Started Free</span>
+            <span>{primaryCtaText}</span>
             <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
           </Link>
 
@@ -55,7 +63,7 @@ export default function Hero() {
             className="w-full sm:w-auto px-8 py-3.5 text-sm font-semibold text-slate-800 hover:text-indigo-600 bg-white/90 hover:bg-white border border-slate-200 hover:border-indigo-300 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 flex items-center justify-center gap-2"
           >
             <BookOpen className="w-4 h-4 text-slate-500 group-hover:text-indigo-600" />
-            <span>Documentation</span>
+            <span>{secondaryCtaText}</span>
           </Link>
         </div>
 

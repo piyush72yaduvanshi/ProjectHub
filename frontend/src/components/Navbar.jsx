@@ -2,7 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Menu, X, Box, ArrowRight, Sparkles, Layers, Cpu } from 'lucide-react';
 
-export default function Navbar() {
+export default function Navbar({ siteConfig }) {
+  const brandName = siteConfig?.brandName || 'ProjectHub';
+  const logoUrl = siteConfig?.logoUrl || '';
+  const extraLinks = Array.isArray(siteConfig?.sitemapLinks)
+    ? siteConfig.sitemapLinks.filter((l) => l.enabled !== false)
+    : [];
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [productsDropdownOpen, setProductsDropdownOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -32,14 +37,18 @@ export default function Navbar() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="h-16 flex items-center justify-between">
           {/* Left Logo */}
-          <a href="#" className="flex items-center gap-2.5 group">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-blue-700 flex items-center justify-center text-white shadow-xs group-hover:from-indigo-500 group-hover:to-blue-600 transition-all">
-              <Box className="w-4.5 h-4.5" />
-            </div>
+          <Link to="/" className="flex items-center gap-2.5 group">
+            {logoUrl ? (
+              <img src={logoUrl} alt={brandName} className="w-8 h-8 rounded-lg object-cover" />
+            ) : (
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-blue-700 flex items-center justify-center text-white shadow-xs group-hover:from-indigo-500 group-hover:to-blue-600 transition-all">
+                <Box className="w-4.5 h-4.5" />
+              </div>
+            )}
             <span className="font-extrabold text-xl tracking-tight text-slate-900 font-mono">
-              YOURDOMAIN
+              {brandName}
             </span>
-          </a>
+          </Link>
 
           {/* Center Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-1 lg:gap-2 text-sm font-medium text-slate-600">
@@ -103,6 +112,27 @@ export default function Navbar() {
             >
               Documentation
             </Link>
+            {extraLinks
+              .filter((l) => !['Products', 'Planning', 'Documentation'].includes(l.label))
+              .map((l) =>
+                l.href.startsWith('/') ? (
+                  <Link
+                    key={l.id}
+                    to={l.href}
+                    className="px-3 py-2 rounded-lg hover:text-slate-900 hover:bg-slate-100/60 transition-colors"
+                  >
+                    {l.label}
+                  </Link>
+                ) : (
+                  <a
+                    key={l.id}
+                    href={l.href}
+                    className="px-3 py-2 rounded-lg hover:text-slate-900 hover:bg-slate-100/60 transition-colors"
+                  >
+                    {l.label}
+                  </a>
+                )
+              )}
           </nav>
 
           {/* Right Action Buttons */}

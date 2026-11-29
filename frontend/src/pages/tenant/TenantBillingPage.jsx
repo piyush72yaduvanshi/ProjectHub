@@ -12,6 +12,7 @@ export default function TenantBillingPage() {
   const [plans, setPlans] = useState([]);
   const [billingInterval, setBillingInterval] = useState('MONTHLY');
   const [buyerGstin, setBuyerGstin] = useState('');
+  const [couponCode, setCouponCode] = useState('');
   const [billingEmail, setBillingEmail] = useState('');
   const [checkoutData, setCheckoutData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -77,6 +78,7 @@ export default function TenantBillingPage() {
             planId: plan.id,
             billingInterval,
             buyerGstin: buyerGstin.trim() || undefined,
+            couponCode: couponCode.trim() || undefined,
             startTrial,
           });
 
@@ -320,7 +322,7 @@ export default function TenantBillingPage() {
                 <div className="text-xs uppercase tracking-wider text-slate-400">
                   Billing & GSTIN Details
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs text-slate-400 mb-1">Billing Email</label>
                     <input
@@ -329,6 +331,15 @@ export default function TenantBillingPage() {
                       onChange={(e) => setBillingEmail(e.target.value)}
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
                       placeholder="billing@company.com"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Promo / Coupon Code</label>
+                    <input
+                      value={couponCode}
+                      onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-emerald-300 font-mono uppercase text-sm"
+                      placeholder="e.g. LAUNCH20"
                     />
                   </div>
                   <div>

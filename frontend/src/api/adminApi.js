@@ -311,3 +311,11 @@ export const adminAnalyticsService = {
 };
 
 export default adminApi;
+
+export const adminSiteConfigService = {
+  get: () => adminApi.get('/admin/site-config'),
+  update: (config) => adminApi.put('/admin/site-config', config),
+  createCoupon: (data) => adminApi.post('/admin/site-config/coupons', data),
+  updateCoupon: (id, data) => adminApi.patch(`/admin/site-config/coupons/${id}`, data),
+  deleteCoupon: (id) => adminApi.delete(`/admin/site-config/coupons/${id}`),
+};

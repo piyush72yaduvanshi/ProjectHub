@@ -14,6 +14,7 @@ import {
   CreditCard,
   Activity,
   BarChart3,
+  Globe,
 } from 'lucide-react';
 
 export default function AdminSidebar({ onNavigate }) {
@@ -52,6 +53,11 @@ export default function AdminSidebar({ onNavigate }) {
       name: 'Analytics',
       path: '/admin/analytics',
       icon: BarChart3,
+    },
+    {
+      name: 'Site & Coupons',
+      path: '/admin/site-config',
+      icon: Globe,
     },
   ];
 
