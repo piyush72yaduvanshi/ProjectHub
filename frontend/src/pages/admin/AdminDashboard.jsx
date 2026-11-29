@@ -22,11 +22,6 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Fetch dashboard statistics
-  useEffect(() => {
-    fetchDashboardData();
-  }, []);
-
   const fetchDashboardData = async () => {
     setLoading(true);
     setError(null);
@@ -46,6 +41,11 @@ export default function AdminDashboard() {
       setLoading(false);
     }
   };
+
+  // Fetch dashboard statistics
+  useEffect(() => {
+    fetchDashboardData();
+  }, []);
 
   const handleRetry = () => {
     fetchDashboardData();

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, Globe, MessageSquare, Share2, Code2 } from 'lucide-react';
+import { Box } from 'lucide-react';
 
 // Crisp developer brand icons
 const GithubIcon = (props) => (

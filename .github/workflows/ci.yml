@@ -9,6 +9,24 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: projecthub_user
+          POSTGRES_PASSWORD: projecthub_secret_password
+          POSTGRES_DB: projecthub_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://projecthub_user:projecthub_secret_password@localhost:5432/projecthub_db?schema=public
+      JWT_SECRET: ci_test_jwt_secret_minimum_32_characters_long_2026
     defaults:
       run:
         working-directory: backend
@@ -22,7 +40,9 @@ jobs:
       - run: npm ci
       - run: npx prisma validate
       - run: npx prisma generate
-      - run: node --test tests/phase3Billing.test.js tests/phase4Lifecycle.test.js tests/phase5Collaboration.test.js
+      - run: npx prisma migrate deploy
+      - run: npx prisma migrate status
+      - run: node --test tests/*.test.js
 
   frontend:
     runs-on: ubuntu-latest

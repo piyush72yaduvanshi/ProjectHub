@@ -233,7 +233,7 @@ export async function sendBillingEmail({
   currency = 'INR',
   idempotencyKey,
 }) {
-  const billingUrl = `${env.APP_URL}/tenant/billing`;
+  const billingUrl = `${env.APP_URL}/workspace/billing`;
   const summaryRows = [
     companyName ? `<li><strong>Workspace:</strong> ${escapeHtml(companyName)}</li>` : '',
     invoiceNumber ? `<li><strong>Invoice:</strong> ${escapeHtml(invoiceNumber)}</li>` : '',

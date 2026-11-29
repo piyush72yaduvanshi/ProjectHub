@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, Sparkles, CheckCircle2, ShieldCheck, Zap } from 'lucide-react';
+import { ArrowRight, BookOpen, CheckCircle2, ShieldCheck, Zap } from 'lucide-react';
 
 export default function Hero() {
   return (

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, Sparkles, Terminal, ShieldCheck } from 'lucide-react';
+import { ArrowRight, BookOpen, Terminal, ShieldCheck } from 'lucide-react';
 
 export default function FinalCTA() {
   return (

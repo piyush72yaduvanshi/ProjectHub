@@ -6,7 +6,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import TenantLayout from '../../components/tenant/TenantLayout';
 import { tenantProjectsService } from '../../api/tenantApi';
-import { LayoutDashboard, FolderKanban, Clock, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { LayoutDashboard, FolderKanban, Clock } from 'lucide-react';
 
 export default function TenantProjectDashboardPage() {
   const [data, setData] = useState(null);

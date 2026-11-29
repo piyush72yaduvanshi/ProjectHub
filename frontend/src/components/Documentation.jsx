@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
-import { 
-  Search, 
-  Copy, 
-  Check, 
-  ChevronRight, 
-  Terminal, 
-  BookOpen, 
+import {
+  Search,
+  Copy,
+  Check,
+  ChevronRight,
+  Terminal,
   Hash,
   Sparkles
 } from 'lucide-react';

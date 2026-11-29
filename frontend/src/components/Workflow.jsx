@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
-import { 
-  Lightbulb, 
-  Layers, 
-  Code2, 
-  FileText, 
-  Rocket, 
-  ArrowRight, 
-  CheckCircle2, 
-  ChevronRight
+import {
+  Lightbulb,
+  Layers,
+  Code2,
+  FileText,
+  Rocket,
+  ArrowRight,
+  CheckCircle2
 } from 'lucide-react';
 
 export default function Workflow() {

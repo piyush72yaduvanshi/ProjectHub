@@ -68,8 +68,15 @@ if (!parsed.success) {
 }
 
 if (parsed.data.NODE_ENV === "production") {
-  if (parsed.data.JWT_SECRET.includes("super_secret_jwt_key_projecthub")) {
-    console.error("❌ Production requires a strong, unique JWT_SECRET");
+  if (
+    parsed.data.JWT_SECRET.includes("super_secret_jwt_key_projecthub") ||
+    parsed.data.JWT_SECRET.length < 32
+  ) {
+    console.error("❌ Production requires a strong, unique JWT_SECRET (min 32 chars)");
+    process.exit(1);
+  }
+  if (parsed.data.MINIO_ROOT_PASSWORD === "projecthub_admin_secret") {
+    console.error("❌ Production must not use default MINIO_ROOT_PASSWORD");
     process.exit(1);
   }
 }

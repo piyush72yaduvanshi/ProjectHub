@@ -1,29 +1,15 @@
 import React, { useState } from 'react';
-import { 
-  Layers, 
-  ShieldCheck, 
-  FileText, 
-  Sparkles, 
-  Users, 
-  Lock, 
-  CheckCircle2, 
-  ArrowRight, 
-  Workflow, 
-  Activity, 
-  Eye, 
-  ChevronRight, 
-  Code2, 
-  Server, 
-  Terminal, 
-  Briefcase, 
-  DollarSign, 
-  FolderCheck,
-  AlertTriangle,
-  GitPullRequest,
-  BookOpen,
-  Zap,
-  Globe,
-  Star
+import {
+  Layers,
+  FileText,
+  Sparkles,
+  Users,
+  Lock,
+  CheckCircle2,
+  ArrowRight,
+  Eye,
+  ChevronRight,
+  AlertTriangle
 } from 'lucide-react';
 
 export default function LandingPage() {
