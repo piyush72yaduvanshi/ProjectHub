@@ -9,7 +9,7 @@ import Documentation from './components/Documentation';
 import FinalCTA from './components/FinalCTA';
 import Footer from './components/Footer';
 import { publicSiteService } from './api/tenantApi';
-import { Tag, Copy, Check, X, Sparkles } from 'lucide-react';
+import { Tag, Copy, Check, X, Sparkles, Gift } from 'lucide-react';
 
 const BANNER_THEMES = {
   indigo: 'bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 text-white',
@@ -21,6 +21,7 @@ const BANNER_THEMES = {
 export default function App() {
   const [siteConfig, setSiteConfig] = useState(null);
   const [landingCoupons, setLandingCoupons] = useState([]);
+  const [referralProgram, setReferralProgram] = useState(null);
   const [copiedCode, setCopiedCode] = useState('');
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
@@ -31,6 +32,7 @@ export default function App() {
         if (res?.success && res.data) {
           setSiteConfig(res.data.config || null);
           setLandingCoupons(res.data.landingCoupons || []);
+          setReferralProgram(res.data.referralProgram || null);
         }
       })
       .catch(() => {
@@ -127,6 +129,28 @@ export default function App() {
                 className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 underline underline-offset-4"
               >
                 Claim Offer &rarr;
+              </Link>
+            </div>
+          </section>
+        )}
+
+        {referralProgram?.enabled && referralProgram?.showOnLanding && (
+          <section className="max-w-5xl mx-auto px-4 sm:px-6 -mt-6 mb-12 relative z-10">
+            <div className="rounded-2xl border border-indigo-200/90 bg-gradient-to-r from-indigo-50 via-blue-50/70 to-violet-50/70 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+              <div className="flex items-center gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-sm">
+                  <Gift className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-slate-900">{referralProgram.headline}</p>
+                  <p className="text-xs text-slate-600">{referralProgram.description}</p>
+                </div>
+              </div>
+              <Link
+                to="/signup"
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition"
+              >
+                Refer &amp; Earn &rarr;
               </Link>
             </div>
           </section>

@@ -4,12 +4,14 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import TenantLayout from '../../components/tenant/TenantLayout';
-import { tenantBillingService } from '../../api/tenantApi';
-import { CreditCard, Check, Download, ShieldCheck, AlertCircle } from 'lucide-react';
+import { tenantBillingService, publicSiteService } from '../../api/tenantApi';
+import { CreditCard, Check, Download, ShieldCheck, AlertCircle, Gift, Copy } from 'lucide-react';
 
 export default function TenantBillingPage() {
   const [overview, setOverview] = useState(null);
   const [plans, setPlans] = useState([]);
+  const [referralInfo, setReferralInfo] = useState(null);
+  const [copiedRef, setCopiedRef] = useState(false);
   const [billingInterval, setBillingInterval] = useState('MONTHLY');
   const [buyerGstin, setBuyerGstin] = useState('');
   const [couponCode, setCouponCode] = useState('');
@@ -24,9 +26,10 @@ export default function TenantBillingPage() {
     setLoading(true);
     setError('');
     try {
-      const [ovRes, plRes] = await Promise.all([
+      const [ovRes, plRes, refRes] = await Promise.all([
         tenantBillingService.getOverview(),
         tenantBillingService.listPlans(),
+        publicSiteService.getReferrals().catch(() => null),
       ]);
       if (ovRes?.success) {
         setOverview(ovRes.data);
@@ -34,6 +37,9 @@ export default function TenantBillingPage() {
       }
       if (plRes?.success) {
         setPlans(plRes.data?.plans || []);
+      }
+      if (refRes?.success) {
+        setReferralInfo(refRes.data);
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load billing overview');
@@ -360,6 +366,62 @@ export default function TenantBillingPage() {
                 </button>
               </form>
             </div>
+
+            {/* Refer & Earn Card */}
+            {referralInfo?.program?.enabled && (
+              <div className="p-5 rounded-xl bg-gradient-to-r from-indigo-950/60 via-slate-900 to-emerald-950/40 border border-indigo-500/30 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 text-indigo-300 text-sm font-semibold">
+                      <Gift className="w-4 h-4 text-emerald-400" />
+                      <span>{referralInfo.program.headline}</span>
+                    </div>
+                    <p className="text-xs text-slate-300">{referralInfo.program.description}</p>
+                  </div>
+                  <div className="px-3.5 py-2 rounded-xl bg-slate-950/80 border border-emerald-500/30 text-right">
+                    <span className="block text-[11px] text-slate-400">Available Wallet Credit</span>
+                    <span className="text-lg font-bold text-emerald-400">
+                      INR {Number(referralInfo.walletCredit || 0).toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <code className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 flex-1 min-w-[220px] truncate">
+                    {referralInfo.shareUrl}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(referralInfo.shareUrl);
+                      setCopiedRef(true);
+                      setTimeout(() => setCopiedRef(false), 1800);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    {copiedRef ? 'Copied Link!' : `Copy (${referralInfo.referralCode})`}
+                  </button>
+                </div>
+
+                {referralInfo.rewardCoupons?.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="text-xs text-slate-400">Your Reward Coupons:</span>
+                    {referralInfo.rewardCoupons.map((rc) => (
+                      <button
+                        key={rc.id}
+                        type="button"
+                        onClick={() => setCouponCode(rc.code)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono text-xs font-bold hover:bg-emerald-500/25 cursor-pointer"
+                      >
+                        Apply {rc.code} ({rc.discountValue}
+                        {rc.discountType === 'PERCENTAGE' ? '% OFF' : ' INR OFF'})
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Available Plans */}
             <div className="space-y-4">

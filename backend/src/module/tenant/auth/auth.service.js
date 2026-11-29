@@ -6,6 +6,7 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '../../../config/prisma.js';
 import { env } from '../../../config/env.js';
 import { sendPasswordResetEmail, sendSecurityAlertEmail } from '../../../utils/email.js';
+import { applyReferralOnSignup, ensureCompanyReferralCode } from '../../site/referral.service.js';
 import {
   generateOpaqueToken,
   hashOpaqueToken,
@@ -70,7 +71,7 @@ export async function signupWorkspace(data, context = {}) {
 
   const passwordHash = await bcrypt.hash(password, 10);
 
-  return await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const existingUser = await tx.user.findUnique({
       where: { email },
       select: { id: true },
@@ -209,6 +210,21 @@ export async function signupWorkspace(data, context = {}) {
       session: { id: session.id, expiresAt: session.expiresAt },
     };
   });
+
+  await ensureCompanyReferralCode(result.user.company.id).catch(() => {});
+  const referralReward = data.referralCode
+    ? await applyReferralOnSignup({
+        referralCode: data.referralCode,
+        refereeCompanyId: result.user.company.id,
+        refereeCompanyName: result.user.company.name,
+      }).catch(() => null)
+    : null;
+
+  return {
+    ...result,
+    referralApplied: Boolean(referralReward),
+    referralReward: referralReward?.refereeReward || null,
+  };
 }
 
 /**

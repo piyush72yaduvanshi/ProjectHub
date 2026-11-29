@@ -27,6 +27,7 @@ import {
 } from '../shared/tenant.helpers.js';
 import { sendBillingEmail } from '../../../utils/email.js';
 import { validateCouponForAmount } from '../../site/siteConfig.service.js';
+import { getCompanyReferralSummary, consumeReferralWalletCredit } from '../../site/referral.service.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -233,6 +234,20 @@ export default async function tenantBillingRoutes(fastify) {
     }
   );
 
+  // Get company referral code, rewards, and wallet credit
+  fastify.get(
+    '/referrals',
+    { preHandler: [fastify.authenticate] },
+    async (req, reply) => {
+      try {
+        const data = await getCompanyReferralSummary(req.user.companyId);
+        return reply.code(200).send(successResponse(data, 'Referral summary retrieved'));
+      } catch (err) {
+        return handleErr(err, req, reply, 'Failed to fetch referral summary');
+      }
+    }
+  );
+
   // Validate promotional coupon code
   fastify.post(
     '/validate-coupon',
@@ -262,6 +277,7 @@ export default async function tenantBillingRoutes(fastify) {
           buyerStateCode = '',
           startTrial = false,
           couponCode = '',
+          useReferralCredit = true,
         } = req.body || {};
 
         if (!planId || !UUID_REGEX.test(planId)) {
@@ -296,7 +312,13 @@ export default async function tenantBillingRoutes(fastify) {
           !isTrial && couponCode && basePrice > 0
             ? await validateCouponForAmount(couponCode, basePrice)
             : { valid: false, discountAmount: 0, finalAmount: basePrice };
-        const effectiveBase = isTrial ? 0 : couponInfo.finalAmount;
+        const walletInfo =
+          !isTrial && useReferralCredit && couponInfo.finalAmount > 1
+            ? await consumeReferralWalletCredit(companyId, couponInfo.finalAmount)
+            : { creditApplied: 0 };
+        const effectiveBase = isTrial
+          ? 0
+          : Math.max(1, Number((couponInfo.finalAmount - walletInfo.creditApplied).toFixed(2)));
         const now = new Date();
         const trialEnd = isTrial ? new Date(now.getTime() + plan.trialDays * 24 * 60 * 60 * 1000) : null;
         const periodEnd = isTrial ? trialEnd : addBillingPeriod(now, billingInterval);

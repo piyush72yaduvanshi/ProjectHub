@@ -17,6 +17,7 @@ import {
   Copy,
   Check,
   Box,
+  Gift,
 } from 'lucide-react';
 
 const BANNER_PREVIEW_CLASSES = {
@@ -31,12 +32,15 @@ const TABS = [
   { id: 'hero', label: 'Hero & Copy', icon: Layout },
   { id: 'sitemap', label: 'Sitemap & Links', icon: Link2 },
   { id: 'coupons', label: 'Coupons & Offers', icon: Tag },
+  { id: 'referrals', label: 'Referral Program', icon: Gift },
 ];
 
 export default function AdminSiteConfigPage() {
   const [activeTab, setActiveTab] = useState('branding');
   const [config, setConfig] = useState(null);
   const [coupons, setCoupons] = useState([]);
+  const [referralStats, setReferralStats] = useState(null);
+  const [referralForm, setReferralForm] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -63,6 +67,8 @@ export default function AdminSiteConfigPage() {
       if (res?.success) {
         setConfig(res.data?.config || null);
         setCoupons(res.data?.coupons || []);
+        setReferralStats(res.data?.referralStats || null);
+        setReferralForm(res.data?.referralStats?.program || null);
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load site configuration');
@@ -74,6 +80,30 @@ export default function AdminSiteConfigPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const handleSaveReferral = async (e) => {
+    e.preventDefault();
+    if (!referralForm) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await adminSiteConfigService.updateReferral({
+        ...referralForm,
+        referrerRewardValue: Number(referralForm.referrerRewardValue),
+        refereeRewardValue: Number(referralForm.refereeRewardValue),
+      });
+      if (res?.success) {
+        setReferralForm(res.data.program);
+        setNotice('Referral program settings saved!');
+        await load();
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to save referral settings');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleSaveConfig = async (e) => {
     if (e) e.preventDefault();
@@ -213,7 +243,7 @@ export default function AdminSiteConfigPage() {
               <Eye className="w-4 h-4 text-indigo-400" />
               Preview Site
             </a>
-            {activeTab !== 'coupons' && config && (
+            {activeTab !== 'coupons' && activeTab !== 'referrals' && config && (
               <button
                 type="button"
                 onClick={handleSaveConfig}
@@ -781,6 +811,207 @@ export default function AdminSiteConfigPage() {
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+            {/* TAB 5: REFERRAL PROGRAM */}
+            {activeTab === 'referrals' && referralForm && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
+                    <p className="text-xs text-slate-400">Total Referrals</p>
+                    <p className="text-2xl font-bold text-slate-100 mt-1">
+                      {referralStats?.totalReferrals ?? 0}
+                    </p>
+                  </div>
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
+                    <p className="text-xs text-slate-400">Wallet Credits Issued</p>
+                    <p className="text-2xl font-bold text-emerald-400 mt-1">
+                      INR {Number(referralStats?.totalCreditsIssued ?? 0).toFixed(0)}
+                    </p>
+                  </div>
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 col-span-2 sm:col-span-1">
+                    <p className="text-xs text-slate-400">Program Status</p>
+                    <p className="text-lg font-bold text-indigo-400 mt-1">
+                      {referralForm.enabled ? 'Active' : 'Paused'}
+                    </p>
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={handleSaveReferral}
+                  className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-semibold text-slate-100">
+                        Dual-Reward Referral Program
+                      </h2>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Configure what both the Referrer and the Referred workspace receive on signup.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReferralForm({
+                            ...referralForm,
+                            showOnLanding: !referralForm.showOnLanding,
+                          })
+                        }
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
+                          referralForm.showOnLanding
+                            ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
+                            : 'bg-slate-800 text-slate-400 border border-slate-700'
+                        }`}
+                      >
+                        {referralForm.showOnLanding ? 'Shown on Landing' : 'Hidden on Landing'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReferralForm({ ...referralForm, enabled: !referralForm.enabled })
+                        }
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
+                          referralForm.enabled
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            : 'bg-slate-800 text-slate-400 border border-slate-700'
+                        }`}
+                      >
+                        {referralForm.enabled ? 'Enabled' : 'Disabled'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                        Referrer Reward (Who Invites)
+                      </p>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <select
+                          value={referralForm.referrerRewardType}
+                          onChange={(e) =>
+                            setReferralForm({
+                              ...referralForm,
+                              referrerRewardType: e.target.value,
+                            })
+                          }
+                          className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-100 text-sm"
+                        >
+                          <option value="FIXED_AMOUNT">Wallet Credit (INR)</option>
+                          <option value="PERCENTAGE">Discount Coupon (%)</option>
+                        </select>
+                        <input
+                          type="number"
+                          min="0"
+                          required
+                          value={referralForm.referrerRewardValue}
+                          onChange={(e) =>
+                            setReferralForm({
+                              ...referralForm,
+                              referrerRewardValue: e.target.value,
+                            })
+                          }
+                          className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-100 text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
+                        Referee Reward (New Signup)
+                      </p>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <select
+                          value={referralForm.refereeRewardType}
+                          onChange={(e) =>
+                            setReferralForm({
+                              ...referralForm,
+                              refereeRewardType: e.target.value,
+                            })
+                          }
+                          className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-100 text-sm"
+                        >
+                          <option value="PERCENTAGE">Discount Coupon (%)</option>
+                          <option value="FIXED_AMOUNT">Wallet Credit (INR)</option>
+                        </select>
+                        <input
+                          type="number"
+                          min="0"
+                          required
+                          value={referralForm.refereeRewardValue}
+                          onChange={(e) =>
+                            setReferralForm({
+                              ...referralForm,
+                              refereeRewardValue: e.target.value,
+                            })
+                          }
+                          className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-100 text-sm"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">Landing Headline</label>
+                      <input
+                        value={referralForm.headline || ''}
+                        onChange={(e) =>
+                          setReferralForm({ ...referralForm, headline: e.target.value })
+                        }
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">Description</label>
+                      <input
+                        value={referralForm.description || ''}
+                        onChange={(e) =>
+                          setReferralForm({ ...referralForm, description: e.target.value })
+                        }
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold cursor-pointer"
+                    >
+                      <Save className="w-4 h-4" />
+                      {saving ? 'Saving...' : 'Save Referral Program'}
+                    </button>
+                  </div>
+                </form>
+
+                {referralStats?.recentReferrals?.length > 0 && (
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3">
+                    <h3 className="text-sm font-semibold text-slate-200">Recent Referrals</h3>
+                    <div className="space-y-2">
+                      {referralStats.recentReferrals.map((r) => (
+                        <div
+                          key={r.id}
+                          className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs"
+                        >
+                          <div>
+                            <span className="font-semibold text-slate-100">
+                              {r.refereeCompanyName}
+                            </span>{' '}
+                            <span className="text-slate-400">joined via</span>{' '}
+                            <code className="text-indigo-300">{r.referralCode}</code>
+                          </div>
+                          <div className="text-emerald-300">
+                            Referrer: {r.referrerReward} | Referee: {r.refereeReward}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </>

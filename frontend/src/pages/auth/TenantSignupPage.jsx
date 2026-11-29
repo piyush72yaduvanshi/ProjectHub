@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   Mail,
@@ -21,6 +21,7 @@ import {
 
 export default function TenantSignupPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { signup } = useAuth();
   const [formData, setFormData] = useState({
     companyName: '',
@@ -28,6 +29,7 @@ export default function TenantSignupPage() {
     email: '',
     password: '',
     confirmPassword: '',
+    referralCode: (searchParams.get('ref') || '').toUpperCase(),
     agreeToTerms: false,
   });
   const [showPassword, setShowPassword] = useState(false);
@@ -88,6 +90,9 @@ export default function TenantSignupPage() {
         fullName: formData.fullName.trim(),
         email: formData.email.trim(),
         password: formData.password,
+        ...(formData.referralCode.trim()
+          ? { referralCode: formData.referralCode.trim().toUpperCase() }
+          : {}),
       });
 
       if (result.success) {
@@ -285,6 +290,30 @@ export default function TenantSignupPage() {
                   )}
                 </button>
               </div>
+            </div>
+
+            {/* Optional Referral Code */}
+            <div>
+              <label
+                htmlFor="referralCode"
+                className="block text-sm font-medium text-slate-700 mb-1.5"
+              >
+                Referral Code <span className="text-xs text-slate-400">(Optional)</span>
+              </label>
+              <input
+                id="referralCode"
+                name="referralCode"
+                type="text"
+                value={formData.referralCode}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    referralCode: e.target.value.toUpperCase(),
+                  }))
+                }
+                placeholder="e.g. REF-XXXXXXXX"
+                className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono uppercase placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+              />
             </div>
 
             {/* Terms Agreement */}

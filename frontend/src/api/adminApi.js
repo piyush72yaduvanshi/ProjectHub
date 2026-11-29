@@ -318,4 +318,5 @@ export const adminSiteConfigService = {
   createCoupon: (data) => adminApi.post('/admin/site-config/coupons', data),
   updateCoupon: (id, data) => adminApi.patch(`/admin/site-config/coupons/${id}`, data),
   deleteCoupon: (id) => adminApi.delete(`/admin/site-config/coupons/${id}`),
+  updateReferral: (data) => adminApi.put('/admin/site-config/referral', data),
 };
