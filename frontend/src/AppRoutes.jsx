@@ -46,6 +46,7 @@ const AdminBillingPage = lazy(() => import('./pages/admin/AdminBillingPage.jsx')
 const AdminOperationsPage = lazy(() => import('./pages/admin/AdminOperationsPage.jsx'));
 const AdminAnalyticsPage = lazy(() => import('./pages/admin/AdminAnalyticsPage.jsx'));
 const AdminSiteConfigPage = lazy(() => import('./pages/admin/AdminSiteConfigPage.jsx'));
+const AdminSupportPage = lazy(() => import('./pages/admin/AdminSupportPage.jsx'));
 const DocsPage = lazy(() => import('./pages/DocsPage.jsx'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
 
@@ -104,6 +105,7 @@ export default function AppRoutes() {
         <Route path="/admin/operations" element={<AdminProtectedRoute><AdminOperationsPage /></AdminProtectedRoute>} />
         <Route path="/admin/analytics" element={<AdminProtectedRoute><AdminAnalyticsPage /></AdminProtectedRoute>} />
         <Route path="/admin/site-config" element={<AdminProtectedRoute><AdminSiteConfigPage /></AdminProtectedRoute>} />
+        <Route path="/admin/support" element={<AdminProtectedRoute><AdminSupportPage /></AdminProtectedRoute>} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense>

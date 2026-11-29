@@ -320,3 +320,13 @@ export const adminSiteConfigService = {
   deleteCoupon: (id) => adminApi.delete(`/admin/site-config/coupons/${id}`),
   updateReferral: (data) => adminApi.put('/admin/site-config/referral', data),
 };
+
+export const adminSupportService = {
+  getSummary: () => adminApi.get('/admin/support/summary'),
+  listTickets: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return adminApi.get(`/admin/support/tickets${q ? `?${q}` : ''}`);
+  },
+  updateTicket: (id, data) => adminApi.patch(`/admin/support/tickets/${id}`, data),
+  addComment: (id, data) => adminApi.post(`/admin/support/tickets/${id}/comments`, data),
+};

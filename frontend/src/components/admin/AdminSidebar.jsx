@@ -15,6 +15,7 @@ import {
   Activity,
   BarChart3,
   Globe,
+  LifeBuoy,
 } from 'lucide-react';
 
 export default function AdminSidebar({ onNavigate }) {
@@ -58,6 +59,11 @@ export default function AdminSidebar({ onNavigate }) {
       name: 'Site & Coupons',
       path: '/admin/site-config',
       icon: Globe,
+    },
+    {
+      name: 'Support Desk',
+      path: '/admin/support',
+      icon: LifeBuoy,
     },
   ];
 
