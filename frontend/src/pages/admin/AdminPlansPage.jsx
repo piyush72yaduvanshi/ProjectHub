@@ -5,7 +5,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { adminPlanService } from '../../api/adminApi';
-import { Plus, Package, CheckCircle2, Archive, Sliders } from 'lucide-react';
+import { Plus, Package, CheckCircle2, Archive, Sliders, Pencil } from 'lucide-react';
 
 export default function AdminPlansPage() {
   const [plans, setPlans] = useState([]);
@@ -24,6 +24,16 @@ export default function AdminPlansPage() {
     isPublic: true,
   });
   const [limitModalPlan, setLimitModalPlan] = useState(null);
+  const [editingPlan, setEditingPlan] = useState(null);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    description: '',
+    priceMonthly: '',
+    priceYearly: '',
+    currency: 'INR',
+    trialDays: '14',
+    isPublic: true,
+  });
   const [limitForm, setLimitForm] = useState({
     code: 'MAX_USERS',
     name: 'Maximum Users',
@@ -80,6 +90,42 @@ export default function AdminPlansPage() {
       await loadPlans();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to create plan');
+    }
+  };
+
+  const openEditPlan = (plan) => {
+    setEditingPlan(plan);
+    setEditForm({
+      name: plan.name || '',
+      description: plan.description || '',
+      priceMonthly: String(plan.priceMonthly ?? '0'),
+      priceYearly: String(plan.priceYearly ?? '0'),
+      currency: plan.currency || 'INR',
+      trialDays: String(plan.trialDays ?? '0'),
+      isPublic: plan.isPublic !== false,
+    });
+  };
+
+  const handleUpdatePlan = async (e) => {
+    e.preventDefault();
+    if (!editingPlan) return;
+    setError('');
+    setNotice('');
+    try {
+      await adminPlanService.update(editingPlan.id, {
+        name: editForm.name.trim(),
+        description: editForm.description.trim() || undefined,
+        priceMonthly: Number(editForm.priceMonthly),
+        priceYearly: Number(editForm.priceYearly),
+        currency: editForm.currency || 'INR',
+        trialDays: Number(editForm.trialDays) || 0,
+        isPublic: Boolean(editForm.isPublic),
+      });
+      setEditingPlan(null);
+      setNotice('Plan updated successfully.');
+      await loadPlans();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to update plan');
     }
   };
 
@@ -194,6 +240,13 @@ export default function AdminPlansPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right space-x-2">
+                        <button
+                          onClick={() => openEditPlan(p)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 text-xs"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
                         <button
                           onClick={() => setLimitModalPlan(p)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs"
@@ -314,6 +367,95 @@ export default function AdminPlansPage() {
                   className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium"
                 >
                   Create Plan
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {editingPlan && (
+          <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+            <form
+              onSubmit={handleUpdatePlan}
+              className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4"
+            >
+              <h2 className="text-lg font-semibold text-slate-100">
+                Edit Plan ({editingPlan.code})
+              </h2>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Plan Name</label>
+                <input
+                  required
+                  value={editForm.name}
+                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Description</label>
+                <input
+                  value={editForm.description}
+                  onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Monthly ({editForm.currency})</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={editForm.priceMonthly}
+                    onChange={(e) => setEditForm({ ...editForm, priceMonthly: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Yearly ({editForm.currency})</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={editForm.priceYearly}
+                    onChange={(e) => setEditForm({ ...editForm, priceYearly: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Trial Days</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editForm.trialDays}
+                    onChange={(e) => setEditForm({ ...editForm, trialDays: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={editForm.isPublic}
+                  onChange={(e) => setEditForm({ ...editForm, isPublic: e.target.checked })}
+                />
+                Visible on public/tenant pricing & upgrade page
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingPlan(null)}
+                  className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium"
+                >
+                  Save Changes
                 </button>
               </div>
             </form>
