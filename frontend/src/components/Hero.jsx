@@ -50,13 +50,13 @@ export default function Hero() {
             <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
           </Link>
 
-          <a
-            href="#documentation"
+          <Link
+            to="/docs"
             className="w-full sm:w-auto px-8 py-3.5 text-sm font-semibold text-slate-800 hover:text-indigo-600 bg-white/90 hover:bg-white border border-slate-200 hover:border-indigo-300 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 flex items-center justify-center gap-2"
           >
             <BookOpen className="w-4 h-4 text-slate-500 group-hover:text-indigo-600" />
             <span>Documentation</span>
-          </a>
+          </Link>
         </div>
 
         {/* Classy Trust Indicators */}

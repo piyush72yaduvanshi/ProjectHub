@@ -39,13 +39,13 @@ export default function FinalCTA() {
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </Link>
 
-              <a
-                href="#documentation"
+              <Link
+                to="/docs"
                 className="w-full sm:w-auto px-8 py-4 text-sm font-semibold text-slate-200 hover:text-white bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-slate-600 rounded-xl transition-all duration-200 flex items-center justify-center gap-2"
               >
                 <BookOpen className="w-4 h-4 text-slate-400" />
                 <span>Read Documentation</span>
-              </a>
+              </Link>
             </div>
 
             <div className="pt-6 text-xs text-slate-500 flex items-center justify-center gap-2">
