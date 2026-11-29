@@ -5,6 +5,7 @@ import Hero from './components/Hero';
 import ProductPreview from './components/ProductPreview';
 import Features from './components/Features';
 import Workflow from './components/Workflow';
+import PricingSection from './components/PricingSection';
 import Documentation from './components/Documentation';
 import FinalCTA from './components/FinalCTA';
 import Footer from './components/Footer';
@@ -20,6 +21,7 @@ const BANNER_THEMES = {
 
 export default function App() {
   const [siteConfig, setSiteConfig] = useState(null);
+  const [plans, setPlans] = useState([]);
   const [landingCoupons, setLandingCoupons] = useState([]);
   const [referralProgram, setReferralProgram] = useState(null);
   const [copiedCode, setCopiedCode] = useState('');
@@ -31,6 +33,7 @@ export default function App() {
       .then((res) => {
         if (res?.success && res.data) {
           setSiteConfig(res.data.config || null);
+          setPlans(res.data.plans || []);
           setLandingCoupons(res.data.landingCoupons || []);
           setReferralProgram(res.data.referralProgram || null);
         }
@@ -159,6 +162,7 @@ export default function App() {
         <ProductPreview />
         <Features />
         <Workflow />
+        <PricingSection plans={plans} />
         <Documentation />
         <FinalCTA />
       </main>

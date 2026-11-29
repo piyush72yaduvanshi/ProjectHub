@@ -2,6 +2,7 @@
  * Public & Admin Site CMS + Coupons Routes
  */
 
+import { prisma } from '../../config/prisma.js';
 import { successResponse, errorResponse } from '../../utils/response.js';
 import {
   getSiteConfig,
@@ -18,21 +19,45 @@ import {
   getAdminReferralStats,
 } from './referral.service.js';
 
+async function getPublicPlans() {
+  const plans = await prisma.plan.findMany({
+    where: { status: 'ACTIVE', isPublic: true },
+    orderBy: { priceMonthly: 'asc' },
+    include: { limits: true },
+  });
+  return plans.map((p) => ({
+    ...p,
+    priceMonthly: Number(p.priceMonthly),
+    priceYearly: Number(p.priceYearly),
+    limits: (p.limits || []).map((l) => ({
+      ...l,
+      limitValue: Number(l.limitValue),
+    })),
+  }));
+}
+
 export async function publicSiteRoutes(fastify) {
   fastify.get('/site-config', async (_req, reply) => {
-    const [data, referralProgram] = await Promise.all([
+    const [data, referralProgram, plans] = await Promise.all([
       getPublicSitePayload(),
       getReferralProgram(),
+      getPublicPlans(),
     ]);
     return reply.code(200).send(
       successResponse(
         {
           ...data,
+          plans,
           referralProgram: referralProgram.enabled && referralProgram.showOnLanding ? referralProgram : null,
         },
         'Site configuration retrieved'
       )
     );
+  });
+
+  fastify.get('/plans', async (_req, reply) => {
+    const plans = await getPublicPlans();
+    return reply.code(200).send(successResponse({ plans }, 'Public plans retrieved'));
   });
 }
 

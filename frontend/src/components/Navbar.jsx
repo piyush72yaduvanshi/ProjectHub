@@ -99,11 +99,11 @@ export default function Navbar({ siteConfig }) {
               )}
             </div>
 
-            <a 
-              href="#workflow" 
+            <a
+              href="#pricing"
               className="px-3 py-2 rounded-lg hover:text-slate-900 hover:bg-slate-100/60 transition-colors"
             >
-              Planning
+              Plans &amp; Pricing
             </a>
 
             <Link
@@ -177,11 +177,11 @@ export default function Navbar({ siteConfig }) {
                 Products
               </a>
               <a
-                href="#workflow"
+                href="#pricing"
                 onClick={() => setMobileMenuOpen(false)}
                 className="px-3 py-2 text-base font-medium text-slate-700 hover:text-slate-950 hover:bg-slate-50 rounded-lg"
               >
-                Planning
+                Plans &amp; Pricing
               </a>
               <Link
                 to="/docs"
