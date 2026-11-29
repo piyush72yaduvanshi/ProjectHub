@@ -54,9 +54,10 @@ export const AdminAuthProvider = ({ children }) => {
         try {
           // Verify token is still valid
           const response = await adminAuthService.getMe();
-          if (response.success && response.data.admin) {
-            setAdmin(response.data.admin);
-            setAdminProfile(response.data.admin);
+          const adminData = response.data?.admin || (response.data?.id ? response.data : null);
+          if (response.success && adminData) {
+            setAdmin(adminData);
+            setAdminProfile(adminData);
             setIsAuthenticated(true);
           } else {
             // Invalid response, try refresh

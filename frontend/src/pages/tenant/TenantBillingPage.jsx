@@ -93,6 +93,68 @@ export default function TenantBillingPage() {
     }
   };
 
+  const loadRazorpayScript = () =>
+    new Promise((resolve) => {
+      if (window.Razorpay) return resolve(true);
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+
+  const handleRazorpayCheckout = async () => {
+    if (!checkoutData?.checkoutOrder || !checkoutData?.invoice) return;
+    setBusy(true);
+    setError('');
+    try {
+      const loaded = await loadRazorpayScript();
+      if (!loaded || !window.Razorpay) {
+        setError('Unable to load Razorpay Checkout SDK. Please check your internet connection.');
+        setBusy(false);
+        return;
+      }
+
+      const { checkoutOrder, invoice } = checkoutData;
+      const rzp = new window.Razorpay({
+        key: checkoutOrder.keyId,
+        amount: checkoutOrder.amount,
+        currency: checkoutOrder.currency || 'INR',
+        name: 'ProjectHub',
+        description: `Invoice ${invoice.invoiceNumber || invoice.id}`,
+        order_id: checkoutOrder.orderId,
+        prefill: {
+          email: billingEmail || overview?.billingProfile?.billingEmail || '',
+        },
+        handler: async (response) => {
+          try {
+            await tenantBillingService.verifyCheckout({
+              invoiceId: invoice.id,
+              orderId: response.razorpay_order_id,
+              paymentId: response.razorpay_payment_id,
+              signature: response.razorpay_signature,
+            });
+            setCheckoutData(null);
+            setNotice('Razorpay payment verified and subscription activated!');
+            await loadData();
+          } catch (err) {
+            setError(err.response?.data?.message || 'Payment signature verification failed');
+          } finally {
+            setBusy(false);
+          }
+        },
+        modal: {
+          ondismiss: () => setBusy(false),
+        },
+        theme: { color: '#4f46e5' },
+      });
+      rzp.open();
+    } catch (err) {
+      setError(err.message || 'Failed to launch Razorpay checkout');
+      setBusy(false);
+    }
+  };
+
   const handleSandboxCompletePayment = async () => {
     if (!checkoutData?.checkoutOrder || !checkoutData?.invoice) return;
     setBusy(true);
@@ -479,6 +541,15 @@ export default function TenantBillingPage() {
                 >
                   Close
                 </button>
+                {checkoutData.checkoutOrder?.mode === 'RAZORPAY_API' && (
+                  <button
+                    disabled={busy}
+                    onClick={handleRazorpayCheckout}
+                    className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium"
+                  >
+                    {busy ? 'Processing...' : 'Pay Now with Razorpay'}
+                  </button>
+                )}
                 {checkoutData.checkoutOrder?.mode === 'SANDBOX_LOCAL' && (
                   <button
                     disabled={busy}

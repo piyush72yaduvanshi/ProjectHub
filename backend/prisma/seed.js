@@ -75,12 +75,86 @@ async function seedSuperAdmin() {
   console.log(`   Created: ${admin.createdAt.toISOString()}\n`);
 }
 
+async function seedDefaultPlans() {
+  const defaultPlans = [
+    {
+      name: 'Starter',
+      code: 'STARTER',
+      description: 'Essential project tracking and collaboration for small teams.',
+      priceMonthly: 999,
+      priceYearly: 9990,
+      currency: 'INR',
+      trialDays: 14,
+      isPublic: true,
+      status: 'ACTIVE',
+      limits: [
+        { code: 'MAX_USERS', name: 'Maximum Users', type: 'COUNT', limitValue: 10 },
+        { code: 'MAX_PROJECTS', name: 'Maximum Projects', type: 'COUNT', limitValue: 5 },
+        { code: 'MAX_STORAGE_MB', name: 'Storage Limit (MB)', type: 'STORAGE_BYTES', limitValue: 2048 },
+      ],
+    },
+    {
+      name: 'Pro',
+      code: 'PRO',
+      description: 'Full 10-stage lifecycle, QA toolkit, client portal, and real-time chat.',
+      priceMonthly: 2999,
+      priceYearly: 29990,
+      currency: 'INR',
+      trialDays: 14,
+      isPublic: true,
+      status: 'ACTIVE',
+      limits: [
+        { code: 'MAX_USERS', name: 'Maximum Users', type: 'COUNT', limitValue: 50 },
+        { code: 'MAX_PROJECTS', name: 'Maximum Projects', type: 'COUNT', limitValue: 25 },
+        { code: 'MAX_STORAGE_MB', name: 'Storage Limit (MB)', type: 'STORAGE_BYTES', limitValue: 20480 },
+      ],
+    },
+    {
+      name: 'Enterprise',
+      code: 'ENTERPRISE',
+      description: 'High-scale workspaces, custom integrations, webhooks, and priority SLA.',
+      priceMonthly: 7999,
+      priceYearly: 79990,
+      currency: 'INR',
+      trialDays: 14,
+      isPublic: true,
+      status: 'ACTIVE',
+      limits: [
+        { code: 'MAX_USERS', name: 'Maximum Users', type: 'COUNT', limitValue: 500 },
+        { code: 'MAX_PROJECTS', name: 'Maximum Projects', type: 'COUNT', limitValue: 250 },
+        { code: 'MAX_STORAGE_MB', name: 'Storage Limit (MB)', type: 'STORAGE_BYTES', limitValue: 102400 },
+      ],
+    },
+  ];
+
+  for (const p of defaultPlans) {
+    const existing = await prisma.plan.findUnique({ where: { code: p.code } });
+    if (existing) continue;
+    await prisma.plan.create({
+      data: {
+        name: p.name,
+        code: p.code,
+        description: p.description,
+        priceMonthly: p.priceMonthly,
+        priceYearly: p.priceYearly,
+        currency: p.currency,
+        trialDays: p.trialDays,
+        isPublic: p.isPublic,
+        status: p.status,
+        limits: { create: p.limits },
+      },
+    });
+    console.log(`✅ Seeded default plan: ${p.name} (${p.code})`);
+  }
+}
+
 /**
  * Main seed function
  */
 async function main() {
   try {
     await seedSuperAdmin();
+    await seedDefaultPlans();
   } catch (error) {
     console.error('\n❌ Seed failed:');
     console.error(error);

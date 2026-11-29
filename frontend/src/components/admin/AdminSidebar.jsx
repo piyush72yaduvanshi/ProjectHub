@@ -16,7 +16,7 @@ import {
   BarChart3,
 } from 'lucide-react';
 
-export default function AdminSidebar() {
+export default function AdminSidebar({ onNavigate }) {
   const navItems = [
     {
       name: 'Dashboard',
@@ -56,7 +56,7 @@ export default function AdminSidebar() {
   ];
 
   return (
-    <aside className="w-64 bg-slate-900/50 border-r border-slate-800 flex flex-col">
+    <aside className="w-64 bg-slate-900/95 border-r border-slate-800 flex flex-col h-full">
       {/* Logo/Brand */}
       <div className="p-6 border-b border-slate-800">
         <div className="flex items-center gap-3">
@@ -81,6 +81,7 @@ export default function AdminSidebar() {
               <li key={item.path}>
                 <NavLink
                   to={item.path}
+                  onClick={onNavigate}
                   className={({ isActive }) =>
                     `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
                       isActive

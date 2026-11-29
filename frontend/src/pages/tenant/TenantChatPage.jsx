@@ -5,6 +5,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import TenantLayout from '../../components/tenant/TenantLayout';
 import { tenantChatService, tenantUsersService } from '../../api/tenantApi';
+import { buildWsUrl } from '../../utils/wsClient';
 import { MessageSquare, Plus, Send, Smile, Trash2 } from 'lucide-react';
 
 export default function TenantChatPage() {
@@ -57,28 +58,47 @@ export default function TenantChatPage() {
   }, [activeConv, loadMessages]);
 
   useEffect(() => {
-    const token = localStorage.getItem('accessToken');
+    const token = localStorage.getItem('projecthub_token');
     if (!token) return;
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = window.location.hostname;
-    const ws = new WebSocket(`${proto}//${host}:5000/api/v1/ws?token=${encodeURIComponent(token)}`);
-    ws.onopen = () => setWsConnected(true);
-    ws.onclose = () => setWsConnected(false);
-    ws.onmessage = (evt) => {
-      try {
-        const parsed = JSON.parse(evt.data);
-        if (parsed.event === 'chat:message' && parsed.data?.message) {
-          const incoming = parsed.data.message;
-          setMessages((prev) =>
-            prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
-          );
+    let ws;
+    let retryTimer;
+    let disposed = false;
+
+    const connect = () => {
+      if (disposed) return;
+      ws = new WebSocket(buildWsUrl(token));
+      ws.onopen = () => setWsConnected(true);
+      ws.onclose = () => {
+        setWsConnected(false);
+        if (!disposed) {
+          retryTimer = setTimeout(connect, 3000);
         }
-      } catch {
-        // ignore
-      }
+      };
+      ws.onmessage = (evt) => {
+        try {
+          const parsed = JSON.parse(evt.data);
+          if (parsed.event === 'chat:message' && parsed.data?.message) {
+            const incoming = parsed.data.message;
+            if (activeConv?.id && incoming.conversationId && incoming.conversationId !== activeConv.id) {
+              return;
+            }
+            setMessages((prev) =>
+              prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
+            );
+          }
+        } catch {
+          // ignore
+        }
+      };
     };
-    return () => ws.close();
-  }, []);
+
+    connect();
+    return () => {
+      disposed = true;
+      clearTimeout(retryTimer);
+      if (ws) ws.close();
+    };
+  }, [activeConv?.id]);
 
   const handleCreateConv = async (e) => {
     e.preventDefault();

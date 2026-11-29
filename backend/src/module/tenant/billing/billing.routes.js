@@ -99,7 +99,7 @@ export default async function tenantBillingRoutes(fastify) {
           await Promise.all([
             prisma.company.findUnique({
               where: { id: companyId },
-              select: { id: true, name: true, email: true, status: true, plan: true },
+              select: { id: true, name: true, email: true, status: true },
             }),
             getEffectiveSubscription(companyId),
             prisma.subscription.findFirst({
