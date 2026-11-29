@@ -53,13 +53,25 @@ export default async function adminSupportRoutes(fastify) {
       orderBy: { createdAt: 'desc' },
       take: 100,
       include: {
-        company: { select: { id: true, name: true, slug: true } },
         comments: { orderBy: { createdAt: 'asc' } },
         history: { orderBy: { createdAt: 'desc' }, take: 20 },
       },
     });
 
-    return reply.code(200).send(successResponse({ tickets }, 'Platform support tickets retrieved'));
+    const companyIds = [...new Set(tickets.map((t) => t.companyId).filter(Boolean))];
+    const companies = companyIds.length
+      ? await prisma.company.findMany({
+          where: { id: { in: companyIds } },
+          select: { id: true, name: true, slug: true },
+        })
+      : [];
+    const companyMap = new Map(companies.map((c) => [c.id, c]));
+    const enriched = tickets.map((t) => ({
+      ...t,
+      company: companyMap.get(t.companyId) || null,
+    }));
+
+    return reply.code(200).send(successResponse({ tickets: enriched }, 'Platform support tickets retrieved'));
   });
 
   fastify.patch('/tickets/:id', { preHandler: [fastify.requireAdmin] }, async (req, reply) => {
