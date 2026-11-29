@@ -97,12 +97,12 @@ export default function Navbar() {
               Planning
             </a>
 
-            <a 
-              href="#documentation" 
+            <Link
+              to="/docs"
               className="px-3 py-2 rounded-lg hover:text-slate-900 hover:bg-slate-100/60 transition-colors"
             >
               Documentation
-            </a>
+            </Link>
           </nav>
 
           {/* Right Action Buttons */}
@@ -153,13 +153,13 @@ export default function Navbar() {
               >
                 Planning
               </a>
-              <a
-                href="#documentation"
+              <Link
+                to="/docs"
                 onClick={() => setMobileMenuOpen(false)}
                 className="px-3 py-2 text-base font-medium text-slate-700 hover:text-slate-950 hover:bg-slate-50 rounded-lg"
               >
                 Documentation
-              </a>
+              </Link>
             </div>
             <div className="pt-3 border-t border-slate-200 flex flex-col gap-2">
               <Link
