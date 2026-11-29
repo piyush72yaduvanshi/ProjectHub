@@ -21,9 +21,27 @@ export default function Navbar({ siteConfig }) {
   }, []);
 
   const productItems = [
-    { title: 'Core Engine', desc: 'High-throughput runtime for distributed builds', icon: Cpu, color: 'text-indigo-600 bg-indigo-50/80' },
-    { title: 'Planning Hub', desc: 'Milestones, dependencies, and task workflows', icon: Layers, color: 'text-sky-600 bg-sky-50/80' },
-    { title: 'Docs Generator', desc: 'Living markdown & auto-updating API schemas', icon: Sparkles, color: 'text-violet-600 bg-violet-50/80' },
+    {
+      title: 'Core Engine',
+      desc: 'High-throughput runtime for distributed builds',
+      to: '/products/core-engine',
+      icon: Cpu,
+      color: 'text-indigo-600 bg-indigo-50/80',
+    },
+    {
+      title: 'Planning Hub',
+      desc: 'Milestones, dependencies, and task workflows',
+      to: '/products/planning-hub',
+      icon: Layers,
+      color: 'text-sky-600 bg-sky-50/80',
+    },
+    {
+      title: 'Docs Generator',
+      desc: 'Living markdown & auto-updating API schemas',
+      to: '/products/docs-generator',
+      icon: Sparkles,
+      color: 'text-violet-600 bg-violet-50/80',
+    },
   ];
 
   return (
@@ -75,9 +93,10 @@ export default function Navbar({ siteConfig }) {
                     {productItems.map((item, idx) => {
                       const Icon = item.icon;
                       return (
-                        <a
+                        <Link
                           key={idx}
-                          href="#features"
+                          to={item.to}
+                          onClick={() => setProductsDropdownOpen(false)}
                           className="flex items-start gap-3 p-2.5 rounded-lg hover:bg-slate-50 transition-colors group"
                         >
                           <div className={`w-8 h-8 rounded-md flex items-center justify-center shrink-0 mt-0.5 border border-slate-100 ${item.color}`}>
@@ -91,7 +110,7 @@ export default function Navbar({ siteConfig }) {
                               {item.desc}
                             </div>
                           </div>
-                        </a>
+                        </Link>
                       );
                     })}
                   </div>

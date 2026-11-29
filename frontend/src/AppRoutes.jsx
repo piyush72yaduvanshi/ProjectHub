@@ -48,6 +48,7 @@ const AdminAnalyticsPage = lazy(() => import('./pages/admin/AdminAnalyticsPage.j
 const AdminSiteConfigPage = lazy(() => import('./pages/admin/AdminSiteConfigPage.jsx'));
 const AdminSupportPage = lazy(() => import('./pages/admin/AdminSupportPage.jsx'));
 const DocsPage = lazy(() => import('./pages/DocsPage.jsx'));
+const ProductDetailPage = lazy(() => import('./pages/ProductDetailPage.jsx'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
 
 export default function AppRoutes() {
@@ -62,6 +63,7 @@ export default function AppRoutes() {
       <Routes>
         <Route path="/" element={<App />} />
         <Route path="/docs" element={<DocsPage />} />
+        <Route path="/products/:slug" element={<ProductDetailPage />} />
 
         {/* Tenant Auth Routes */}
         <Route path="/login" element={<TenantLoginPage />} />

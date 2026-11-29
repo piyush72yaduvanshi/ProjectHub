@@ -4,6 +4,8 @@
 
 import { prisma } from '../../config/prisma.js';
 import { successResponse, errorResponse } from '../../utils/response.js';
+import { getApiMetrics } from '../../plugins/observability.js';
+import { getConnectedSocketCount } from '../realtime/wsHub.js';
 import {
   getSiteConfig,
   updateSiteConfig,
@@ -58,6 +60,51 @@ export async function publicSiteRoutes(fastify) {
   fastify.get('/plans', async (_req, reply) => {
     const plans = await getPublicPlans();
     return reply.code(200).send(successResponse({ plans }, 'Public plans retrieved'));
+  });
+
+  fastify.get('/platform-stats', async (_req, reply) => {
+    const [
+      activeCompanies,
+      totalProjects,
+      totalTasks,
+      completedTasks,
+      totalDocuments,
+      totalTestCases,
+      stageGroups,
+    ] = await Promise.all([
+      prisma.company.count({ where: { deletedAt: null, status: 'ACTIVE' } }),
+      prisma.project.count({ where: { deletedAt: null } }),
+      prisma.task.count({ where: { deletedAt: null } }),
+      prisma.task.count({ where: { deletedAt: null, status: 'DONE' } }),
+      prisma.projectDocument.count(),
+      prisma.testCase.count(),
+      prisma.project.groupBy({ by: ['stage'], where: { deletedAt: null }, _count: { _all: true } }),
+    ]);
+
+    const stages = stageGroups.reduce((acc, row) => {
+      acc[row.stage] = row._count._all;
+      return acc;
+    }, {});
+
+    return reply.code(200).send(
+      successResponse(
+        {
+          stats: {
+            activeCompanies,
+            totalProjects,
+            totalTasks,
+            completedTasks,
+            totalDocuments,
+            totalTestCases,
+            stages,
+            uptimeSeconds: Math.round(process.uptime()),
+            websocketConnections: getConnectedSocketCount(),
+            apiMetrics: getApiMetrics(),
+          },
+        },
+        'Live platform stats retrieved'
+      )
+    );
   });
 }
 

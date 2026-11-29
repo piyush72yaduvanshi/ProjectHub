@@ -256,6 +256,7 @@ export const tenantAnalyticsService = {
 export const publicSiteService = {
   getSiteConfig: () => api.get('/public/site-config'),
   getPlans: () => api.get('/public/plans'),
+  getPlatformStats: () => api.get('/public/platform-stats'),
   validateCoupon: (code, amount) => api.post('/tenant/billing/validate-coupon', { code, amount }),
   getReferrals: () => api.get('/tenant/billing/referrals'),
 };
