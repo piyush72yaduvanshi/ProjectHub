@@ -48,6 +48,7 @@ services:
     restart: unless-stopped
     ports:
       - '${MAILPIT_PORT:-8026}:8025'
+      - '${MAILPIT_SMTP_PORT:-1026}:1025'
     volumes:
       - mailpit_data:/data
 
