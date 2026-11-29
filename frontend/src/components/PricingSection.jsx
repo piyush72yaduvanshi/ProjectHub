@@ -1,9 +1,36 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Sparkles, ArrowRight } from 'lucide-react';
+import { publicSiteService } from '../api/tenantApi';
 
-export default function PricingSection({ plans = [] }) {
+export default function PricingSection({ plans: propPlans = [] }) {
   const [interval, setInterval] = useState('MONTHLY');
+  const [fetchedPlans, setFetchedPlans] = useState([]);
+  const [loading, setLoading] = useState(propPlans.length === 0);
+
+  useEffect(() => {
+    if (propPlans.length > 0) {
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    publicSiteService
+      .getPlans()
+      .then((res) => {
+        if (active && res?.success && Array.isArray(res.data?.plans)) {
+          setFetchedPlans(res.data.plans);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [propPlans.length]);
+
+  const plans = propPlans.length > 0 ? propPlans : fetchedPlans;
 
   return (
     <section id="pricing" className="py-24 bg-slate-50 border-t border-slate-200/80">
@@ -46,7 +73,11 @@ export default function PricingSection({ plans = [] }) {
           </div>
         </div>
 
-        {plans.length === 0 ? (
+        {loading && plans.length === 0 ? (
+          <div className="text-center py-12 text-slate-500 text-sm bg-white rounded-2xl border border-slate-200">
+            Loading active plans...
+          </div>
+        ) : plans.length === 0 ? (
           <div className="text-center py-12 text-slate-500 text-sm bg-white rounded-2xl border border-slate-200">
             No public plans are currently active. Configure plans in Platform Admin.
           </div>
