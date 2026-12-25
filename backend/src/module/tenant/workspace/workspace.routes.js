@@ -1,9 +1,13 @@
+import { z } from 'zod';
+import { blockedQuestion,extractAnswer } from '../ai/rag.engine.js';
+import { reserveQuota } from '../ai/copilot.routes.js';
 import { prisma } from '../../../config/prisma.js';
 import { createTenantAuditLog } from '../shared/tenant.helpers.js';
 import { successResponse,errorResponse } from '../../../utils/response.js';
+import { loadPortalPolicy,portalProjectWhere,portalSummary,portalEvidence } from './portal.js';
 import { getWorkspaceAccess,publicCapabilities,isUuid } from './access.js';
 import { boardMetrics,canTransition,createTaskInput,updateTaskInput,sprintInput,sprintStatusInput,serializableTransaction } from './board.js';
-const selectTask={id:true,title:true,description:true,status:true,priority:true,sprintId:true,storyPoints:true,assignedToId:true,dueDate:true,completedAt:true,updatedAt:true,assignedTo:{select:{id:true,name:true,companyId:true}}};
+const selectTask={id:true,title:true,description:true,status:true,priority:true,sprintId:true,storyPoints:true,estimatedMinutes:true,actualMinutes:true,assignedToId:true,dueDate:true,completedAt:true,updatedAt:true,assignedTo:{select:{id:true,name:true,companyId:true}}};
 const deny=(reply,status,code,message)=>reply.code(status).send(errorResponse(code,message));
 const problem=(status,message)=>Object.assign(new Error(message),{statusCode:status});
 const safeTask=(task,companyId)=>{if(!task)return task;const {assignedTo,...fields}=task;return {...fields,assignedTo:assignedTo?.companyId===companyId?{id:assignedTo.id,name:assignedTo.name}:null,...(assignedTo&&assignedTo.companyId!==companyId?{assignedToId:null}:{})}};
@@ -42,19 +46,44 @@ export function createWorkspaceRoutes({db=prisma,access=getWorkspaceAccess}={}){
     const {after,search=''}=req.query||{};
     if((after&&!isUuid(after))||typeof search!=='string'||search.length>100)return deny(reply,400,'VALIDATION','Invalid project filters');
     try{
-      const rows=await db.userRole.findMany({where:{companyId,userId:user.id,role:{companyId,isActive:true}},select:{role:{select:{id:true,name:true,slug:true,isSystem:true,permissions:{select:{permission:{select:{code:true}}}}}}}});
-      const roles=rows.map(r=>r.role),isAdmin=roles.some(r=>r.isSystem&&['company-admin','admin'].includes(r.slug));
-      const allowed=new Set(roles.flatMap(r=>r.permissions.map(p=>p.permission.code)));
-      if(!isAdmin&&!allowed.has('projects.read'))return deny(reply,403,'FORBIDDEN','Project read permission required');
-      const current=new Date(),activeAssignment={companyId,userId:user.id,isActive:true,AND:[{OR:[{startDate:null},{startDate:{lte:current}}]},{OR:[{endDate:null},{endDate:{gte:current}}]}]};
-      const projectWhere={companyId,deletedAt:null,permissions:{none:{companyId,userId:user.id,effect:'DENY',permission:{code:'projects.read'}}},AND:[
-       ...(!isAdmin?[{OR:[{ownerId:user.id},{members:{some:{companyId,userId:user.id,isActive:true,leftAt:null}}},{assignments:{some:activeAssignment}}]}]:[]),
+      const policy=await loadPortalPolicy(db,user);
+      const visible=portalProjectWhere(policy);
+      if(!visible)return deny(reply,403,'FORBIDDEN','Project read permission required');
+      const projectWhere={...visible,AND:[...visible.AND,
        ...(search.trim()?[{OR:[{name:{contains:search.trim(),mode:'insensitive'}},{code:{contains:search.trim(),mode:'insensitive'}}]}]:[]),
        ...(after?[{id:{gt:after}}]:[])
       ]};
       const projects=await db.project.findMany({where:projectWhere,orderBy:{id:'asc'},take:51,select:{id:true,name:true,code:true,status:true,stage:true,targetEndDate:true}});
-      return successResponse({projects:projects.slice(0,50),nextCursor:projects.length>50?projects[49].id:null,roles:roles.map(r=>r.name),capabilities:{admin:isAdmin,permissions:[...allowed]}});
+      return successResponse({projects:projects.slice(0,50),nextCursor:projects.length>50?projects[49].id:null,roles:policy.roles.map(r=>r.name),capabilities:{admin:policy.admin,permissions:[...policy.permissions]}});
     }catch(e){req.log.error({code:e.code},'Role workspace directory failed');return deny(reply,500,'WORKSPACE_ERROR','Workspace directory unavailable')}
+  });
+  fastify.get('/role-summary',guard,async(req,reply)=>{
+    try{
+      const policy=await loadPortalPolicy(db,req.user);
+      if(!policy)return deny(reply,403,'FORBIDDEN','Tenant user required');
+      return successResponse(await portalSummary(db,policy));
+    }catch(e){req.log.error({code:e.code},'Role summary failed');return deny(reply,500,'WORKSPACE_ERROR','Role summary unavailable')}
+  });
+  fastify.post('/role-assistant',guard,async(req,reply)=>{
+    const parsed=z.object({question:z.string().trim().min(3).max(1200)}).strict().safeParse(req.body);
+    if(!parsed.success)return deny(reply,400,'INVALID_INPUT','Question required (3–1200 characters)');
+    const policy=await loadPortalPolicy(db,req.user);
+    if(!policy)return deny(reply,403,'FORBIDDEN','Tenant user required');
+    const {question}=parsed.data;
+    if(blockedQuestion(question))return successResponse(extractAnswer(question,[]));
+    let request;
+    try{
+      await reserveQuota(db,policy.companyId,policy.userId);
+      request=await db.aIRequest.create({data:{companyId:policy.companyId,userId:policy.userId,provider:'local',model:'lexical-rag-v1',action:'role_summary_chat',status:'PROCESSING',startedAt:new Date()}});
+      const result=extractAnswer(question,portalEvidence(await portalSummary(db,policy)));
+      if(result.mode==='no-evidence')result.answer='No relevant evidence in your authorized role metrics. Ask about a permitted module or its status.';
+      await db.aIRequest.update({where:{id:request.id},data:{status:'COMPLETED',completedAt:new Date()}});
+      return successResponse({...result,requestId:request.id});
+    }catch(e){
+      if(e.statusCode===429)return deny(reply,429,'AI_QUOTA','Daily AI quota reached');
+      if(request)await db.aIRequest.update({where:{id:request.id},data:{status:'FAILED',completedAt:new Date(),errorMessage:'Role retrieval failed'}}).catch(()=>{});
+      return deny(reply,503,'AI_UNAVAILABLE','Role assistant unavailable. Please retry.');
+    }
   });
   fastify.get('/:projectId',guard,run(async(req,reply,a)=>{
     const [tasks,sprints,members]=await Promise.all([
@@ -84,16 +113,17 @@ export function createWorkspaceRoutes({db=prisma,access=getWorkspaceAccess}={}){
     const {expectedUpdatedAt,...change}=p.data;
     if(!a.canManageTasks&&Object.keys(change).some(key=>key!=='status'))return deny(reply,403,'FORBIDDEN','Assigned contributors can only change their own task status');
     const task=await tx(async t=>{
-      const old=await t.task.findFirst({where:{...a.taskWhere,id:req.params.taskId},select:{id:true,status:true,sprintId:true,priority:true,storyPoints:true,updatedAt:true}});
+      const old=await t.task.findFirst({where:{...a.taskWhere,id:req.params.taskId},select:{id:true,title:true,description:true,status:true,sprintId:true,priority:true,storyPoints:true,estimatedMinutes:true,actualMinutes:true,assignedToId:true,dueDate:true,updatedAt:true}});
       if(!old)throw problem(404,'Task unavailable');
       if(old.updatedAt.getTime()!==expectedUpdatedAt.getTime())throw problem(409,'Task changed. Refresh and retry.');
       if(change.status&&!canTransition(old.status,change.status))throw problem(409,'Invalid status transition');
       if(old.sprintId)await openSprint(t,a,old.sprintId);
       if(change.sprintId)await openSprint(t,a,change.sprintId);
+      if(change.assignedToId)await assignee(t,a,change.assignedToId);
       const data={...change,...(change.status&&change.status!==old.status?{completedAt:change.status==='COMPLETED'?new Date():null}:{})};
       const updated=await t.task.updateMany({where:{...a.taskWhere,id:old.id,updatedAt:expectedUpdatedAt},data});
       if(updated.count!==1)throw problem(409,'Task changed. Refresh and retry.');
-      for(const [field,val] of Object.entries(change))if(old[field]!==val)await t.taskHistory.create({data:{companyId:a.project.companyId,taskId:old.id,actorId:req.user.id,field,oldValue:old[field]==null?null:String(old[field]),newValue:val==null?null:String(val)}});
+      for(const [field,val] of Object.entries(change))if(String(old[field]??'')!==String(val??''))await t.taskHistory.create({data:{companyId:a.project.companyId,taskId:old.id,actorId:req.user.id,field,oldValue:old[field]==null?null:String(old[field]),newValue:val==null?null:String(val)}});
       await log(t,a,req.user,'WORKSPACE_TASK_UPDATED','Task',old.id,change);
       return t.task.findFirst({where:{...a.taskWhere,id:old.id},select:selectTask});
     });

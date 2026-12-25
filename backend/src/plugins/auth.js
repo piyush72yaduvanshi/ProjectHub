@@ -61,7 +61,7 @@ export default fp(async (fastify) => {
       }
 
       // Reject platform admin tokens on tenant endpoints
-      if (!decoded?.userId || decoded.type === 'admin' || decoded.type === 'admin_refresh') {
+      if (!decoded?.userId || (decoded.type && decoded.type !== 'tenant') || (decoded.type === 'tenant' && !decoded.sessionId)) {
         return reply.code(401).send({
           success: false,
           code: 'INVALID_TOKEN',
@@ -89,12 +89,17 @@ export default fp(async (fastify) => {
             },
           },
           memberships: {
+            where: { role: { isActive: true } },
             select: {
+              companyId: true,
               role: {
                 select: {
                   id: true,
                   name: true,
                   slug: true,
+                  companyId: true,
+                  isSystem: true,
+                  isActive: true,
                 },
               },
             },
@@ -109,6 +114,8 @@ export default fp(async (fastify) => {
           message: 'User not found or deleted',
         });
       }
+
+      if(decoded.companyId && decoded.companyId !== user.companyId) return reply.code(401).send({success:false,code:'INVALID_TOKEN',message:'Invalid tenant context'});
 
       // Enforce UserStatus enum (only ACTIVE users may authenticate)
       if (user.status !== 'ACTIVE') {
@@ -179,7 +186,7 @@ export default fp(async (fastify) => {
         name: user.name,
         status: user.status,
         scope: user.scope,
-        roles: (user.memberships || []).map((m) => m.role).filter(Boolean),
+        roles: (user.memberships || []).filter(m => m.companyId===user.companyId && m.role?.companyId===user.companyId && m.role.isActive).map(m=>({id:m.role.id,name:m.role.name,slug:m.role.slug,isSystem:m.role.isSystem})),
       };
     } catch (err) {
       request.log.error(err, 'Tenant authentication error');

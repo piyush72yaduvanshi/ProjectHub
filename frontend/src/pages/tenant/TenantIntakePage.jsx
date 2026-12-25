@@ -4,12 +4,15 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {useAuth} from '../../context/AuthContext';
 import TenantLayout from '../../components/tenant/TenantLayout';
 import { tenantIntakeService } from '../../api/tenantApi';
 import { Inbox, Plus, CheckCircle2, XCircle, ArrowRight } from 'lucide-react';
 
 export default function TenantIntakePage() {
   const navigate = useNavigate();
+  const {hasPermission}=useAuth();
+  const [activityForm,setActivityForm]=useState(null),[saving,setSaving]=useState(false);
   const [clients, setClients] = useState([]);
   const [intakes, setIntakes] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -91,6 +94,11 @@ export default function TenantIntakePage() {
     }
   };
 
+  const submitActivity=async e=>{
+    e.preventDefault();setSaving(true);setError('');
+    try{const {id,activityAt,...body}=activityForm;await tenantIntakeService.activity(id,{...body,...(activityAt?{activityAt:new Date(activityAt).toISOString()}:{})});setActivityForm(null);setNotice('Lead activity recorded.');await loadAll()}
+    catch(err){setError(err?.message||'Unable to record activity')}finally{setSaving(false)}
+  };
   return (
     <TenantLayout>
       <div className="space-y-6 max-w-6xl">
@@ -191,12 +199,14 @@ export default function TenantIntakePage() {
                     <td className="px-4 py-3">
                       <div className="font-medium text-slate-100">{item.title}</div>
                       <div className="text-xs text-slate-500">{item.description}</div>
+                      <details className="mt-2 text-xs text-slate-300"><summary className="cursor-pointer text-indigo-300">Recent activity</summary>{item.activities?.length?item.activities.map(a=><p key={a.id} className="mt-2">{a.activityType} · {a.subject||'Activity'} · {new Date(a.activityAt).toLocaleString()}</p>):<p className="mt-2">No activity yet.</p>}</details>
                     </td>
                     <td className="px-4 py-3 text-slate-300">{item.client?.name || '-'}</td>
                     <td className="px-4 py-3">
                       <span className="px-2 py-0.5 rounded-full text-xs bg-slate-800 text-slate-200">{item.status}</span>
                     </td>
                     <td className="px-4 py-3 text-right space-x-2">
+                      {hasPermission('intake.manage')&&<button onClick={()=>setActivityForm({id:item.id,activityType:'FOLLOW_UP',subject:'',notes:'',activityAt:''})} className="px-2 py-1 text-xs rounded border border-indigo-400/40 text-indigo-200">Add activity</button>}
                       {item.status === 'NEW' && (
                         <>
                           <button
@@ -228,6 +238,7 @@ export default function TenantIntakePage() {
             </table>
           )}
         </div>
+        {activityForm&&<form onSubmit={submitActivity} className="bg-slate-900 border border-indigo-500/40 rounded-xl p-4 space-y-3"><h2 className="font-semibold text-slate-100">Record lead activity</h2><label className="block text-xs text-slate-400">Type<select className="block w-full bg-slate-950 border border-slate-700 p-2 rounded" value={activityForm.activityType} onChange={e=>setActivityForm({...activityForm,activityType:e.target.value})}>{['FOLLOW_UP','NOTE','CALL','EMAIL','MEETING'].map(t=><option key={t}>{t}</option>)}</select></label><label className="block text-xs text-slate-400">Subject<input required minLength={2} maxLength={160} className="block w-full bg-slate-950 border border-slate-700 p-2 rounded" value={activityForm.subject} onChange={e=>setActivityForm({...activityForm,subject:e.target.value})}/></label><label className="block text-xs text-slate-400">Date and time<input type="datetime-local" required={activityForm.activityType==='FOLLOW_UP'} className="block w-full bg-slate-950 border border-slate-700 p-2 rounded" value={activityForm.activityAt} onChange={e=>setActivityForm({...activityForm,activityAt:e.target.value})}/></label><label className="block text-xs text-slate-400">Notes<textarea className="block w-full bg-slate-950 border border-slate-700 p-2 rounded" maxLength={2000} value={activityForm.notes} onChange={e=>setActivityForm({...activityForm,notes:e.target.value})}/></label><div className="flex gap-3"><button disabled={saving} className="rounded bg-indigo-600 px-4 py-2 text-white text-sm">Save activity</button><button type="button" onClick={()=>setActivityForm(null)} className="text-sm text-slate-300">Cancel</button></div></form>}
       </div>
     </TenantLayout>
   );

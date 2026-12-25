@@ -53,7 +53,7 @@ export function signTenantRefreshToken({ userId, companyId, sessionId }) {
       type: 'tenant_refresh',
     },
     env.JWT_SECRET,
-    { expiresIn: '30d' }
+    { expiresIn: '30d', jwtid: crypto.randomUUID() }
   );
 }
 
@@ -155,7 +155,7 @@ export async function createTenantNotification(
 export function requireTenantPermission(permissionCode) {
   return async (request, reply) => {
     const user = request.user;
-    if (!user || !user.companyId) {
+    if (!user || !user.companyId || user.scope === 'PLATFORM') {
       return reply.code(403).send({
         success: false,
         code: 'FORBIDDEN',
@@ -165,7 +165,7 @@ export function requireTenantPermission(permissionCode) {
 
     const userRoles = user.roles || [];
     const isCompanyAdmin = userRoles.some(
-      (r) => r.slug === 'company-admin' || r.slug === 'admin'
+      (r) => r.isSystem === true && ['company-admin','admin'].includes(r.slug)
     );
     if (isCompanyAdmin) {
       return;
@@ -191,6 +191,7 @@ export function requireTenantPermission(permissionCode) {
     const match = await prisma.rolePermission.findFirst({
       where: {
         roleId: { in: roleIds },
+        role: { companyId: user.companyId, isActive: true },
         permission: { code: permissionCode },
       },
       select: { roleId: true },

@@ -8,6 +8,21 @@ import { tenantRolesService } from '../../api/tenantApi';
 import { useAuth } from '../../context/AuthContext';
 import { Shield, Plus, AlertCircle, CheckCircle2 } from 'lucide-react';
 
+const common=['projects.read','tasks.read','documents.read','files.read','chat.read','calendar.read'];
+const lead=[...common,'tasks.manage','teams.read','designs.read','qa.read','verification.review'];
+const templates=[
+ ['Business Development Executive',['intake.read','intake.manage','quotations.read','quotations.manage','projects.read','projects.create','calendar.read','calendar.manage']],
+ ['Accounts & Finance',['finance.read','finance.manage','quotations.read','quotations.approve']],
+ ['Development Head',[...lead,'projects.update','projects.transition','qa.signoff']],
+ ['Backend Development Head',lead],
+ ['Frontend Development Head',lead],
+ ['QA & Testing Head',[...common,'qa.read','qa.manage','qa.signoff']],
+ ['Design Head',[...common,'designs.read','designs.manage','designs.approve']],
+ ['Developer',[...common,'tasks.manage','chat.send']],
+ ['Junior Developer',[...common,'tasks.manage','chat.send']],
+ ['QA Tester',[...common,'qa.read','qa.manage']],
+ ['Designer',[...common,'designs.read','designs.manage']]
+];
 export default function TenantRolesPage() {
   const { hasPermission } = useAuth();
   const [roles, setRoles] = useState([]);
@@ -126,9 +141,15 @@ export default function TenantRolesPage() {
 
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-2xl p-6">
             <h2 className="text-lg font-semibold text-slate-100 mb-4">Create Custom Role</h2>
             <form onSubmit={handleCreateRole} className="space-y-4">
+              <label className="block text-xs text-slate-300">Role template (optional)
+              <select className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded mt-1" value="" onChange={e=>{
+                const template=templates.find(([name])=>name===e.target.value);
+                if(template)setRoleForm({name:template[0],description:'Review and customize access for '+template[0],permissionIds:permissions.filter(p=>template[1].includes(p.code)).map(p=>p.id)});
+              }}><option value="">Choose a starter template</option>{templates.map(([name])=><option key={name}>{name}</option>)}</select></label>
+              <p className="text-xs text-slate-400">Templates prefill available permissions for review; they do not assign roles or bypass project membership rules.</p>
               <div>
                 <label className="block text-xs text-slate-300 mb-1">Role Name *</label>
                 <input

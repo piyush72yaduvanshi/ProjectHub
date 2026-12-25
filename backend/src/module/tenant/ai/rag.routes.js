@@ -11,18 +11,20 @@ const date=v=>v?new Date(v).toISOString().slice(0,10):'not recorded';
 const documentText=v=>typeof v==='string'?v:typeof v?.content==='string'?v.content:typeof v?.content?.text==='string'?v.content.text:'';
 export async function collectEvidence(db,a){
  const where={companyId:a.project.companyId,projectId:a.project.id};
- const [tasks,defects,docs]=await Promise.all([
+ const [tasks,defects,docs,designs]=await Promise.all([
   a.canReadTasks?db.task.findMany({where:a.taskWhere,select:{id:true,title:true,description:true,status:true,priority:true,dueDate:true,storyPoints:true},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:201}):[],
   a.canReadQa?db.defect.findMany({where,select:{id:true,title:true,description:true,severity:true,status:true},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:101}):[],
   a.canReadDocs?db.projectDocument.findMany({where:{...where,deletedAt:null,status:{in:['PUBLISHED','LOCKED']},publishedVersionId:{not:null}},select:{id:true,title:true,publishedVersionId:true},take:21}):[],
+  a.canReadDesigns?db.design.findMany({where,select:{id:true,name:true,status:true,description:true},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:51}):[],
  ]);
  const versions=docs.length?await db.documentVersion.findMany({where:{companyId:where.companyId,id:{in:docs.slice(0,20).map(d=>d.publishedVersionId)},status:'PUBLISHED',document:{...where,deletedAt:null,status:{in:['PUBLISHED','LOCKED']}}},select:{id:true,documentId:true,versionNumber:true,compiledContent:true},take:20}):[];
  const p=a.project, visible=tasks.slice(0,200),m=boardMetrics(visible);
- const sampled=tasks.length>200||defects.length>100||docs.length>20;
+ const sampled=tasks.length>200||defects.length>100||docs.length>20||designs.length>50;
  const records=[{type:'project',id:p.id,title:p.name,text:'Project '+p.code+' stage '+p.stage+'; status '+p.status+'; target deadline '+date(p.targetEndDate)+'.'}];
  if(a.canReadTasks)records.push({type:'metrics',id:p.id,title:'Task progress, overdue and blocked work',text:'Visible '+a.scope+' task snapshot: '+m.done+' of '+m.total+' non-cancelled tasks completed; '+m.blocked+' blocked; '+m.overdue+' overdue; '+m.completedPoints+' of '+m.points+' story points complete.'+(sampled?' Partial recent-record snapshot.':'')});
  records.push(...visible.map(t=>({type:'task',id:t.id,title:t.title,text:'Task status '+t.status+'; priority '+t.priority+'; due date '+date(t.dueDate)+'. '+(t.description||'')})));
  records.push(...defects.slice(0,100).map(d=>({type:'defect',id:d.id,title:d.title,text:'Defect status '+d.status+'; severity '+d.severity+'. '+d.description})));
+ records.push(...designs.slice(0,50).map(d=>({type:'design',id:d.id,title:d.name,text:'Design status '+d.status+'. '+(d.description||'')})));
  for(const d of docs.slice(0,20)){
    const v=versions.find(v=>v.id===d.publishedVersionId&&v.documentId===d.id);
    if(v)records.push({type:'published-document',id:d.id,title:d.title+' v'+v.versionNumber,text:documentText(v.compiledContent)});
@@ -35,7 +37,7 @@ export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reser
   fastify.get('/:projectId/assistant/capabilities',guard,async(req,reply)=>{
    const a=await access(db,req.user,req.params.projectId);
    if(!a)return reply.code(404).send(errorResponse('NOT_FOUND','Project workspace unavailable'));
-   return successResponse({externalAvailable:enabled()&&a.canUseExternal,scope:a.scope,readOnly:true,referenceTypes:['project',...(a.canReadTasks?['task','metrics']:[]),...(a.canReadQa?['defect']:[]),...(a.canReadDocs?['published-document']:[])]});
+   return successResponse({externalAvailable:enabled()&&a.canUseExternal,scope:a.scope,readOnly:true,referenceTypes:['project',...(a.canReadTasks?['task','metrics']:[]),...(a.canReadQa?['defect']:[]),...(a.canReadDocs?['published-document']:[]),...(a.canReadDesigns?['design']:[])]});
   });
   fastify.post('/:projectId/assistant',guard,async(req,reply)=>{
    const parsed=input.safeParse(req.body);

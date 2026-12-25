@@ -29,7 +29,7 @@ function createStore() {
       scope: 'TENANT',
       deletedAt: null,
       company,
-      memberships: [{ role: { id: 'r1', name: 'Developer', slug: 'developer' } }],
+      memberships: [{ companyId: COMPANY_ID, role: { id: 'r1', name: 'Developer', slug: 'developer',companyId:COMPANY_ID,isActive:true,isSystem:false } }],
     },
     {
       id: SUSPENDED_USER_ID,
@@ -229,4 +229,12 @@ describe('Phase 1: Tenant Authentication & Session Security (auth.js)', () => {
     assert.equal(res.statusCode, 401);
     assert.equal(res.json().code, 'INVALID_TOKEN');
   });
+});
+
+it('refresh JWT cannot authenticate to tenant access endpoint',async()=>{
+ const app=await buildApp(createStore());
+ try{
+  const token=jwt.sign({userId:ACTIVE_USER_ID,companyId:COMPANY_ID,sessionId:ACTIVE_SESSION_ID,type:'tenant_refresh'},env.JWT_SECRET,{expiresIn:'30d'});
+  assert.equal((await app.inject({url:'/protected',headers:{authorization:'Bearer '+token}})).statusCode,401);
+ }finally{await app.close()}
 });

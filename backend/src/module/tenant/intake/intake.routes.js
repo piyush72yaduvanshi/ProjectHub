@@ -3,6 +3,7 @@
  * /api/v1/tenant/clients & /api/v1/tenant/intake
  */
 
+import { z } from 'zod';
 import { prisma } from '../../../config/prisma.js';
 import { successResponse, errorResponse } from '../../../utils/response.js';
 import { createTenantAuditLog, requireTenantPermission } from '../shared/tenant.helpers.js';
@@ -82,8 +83,8 @@ export async function tenantIntakeRoutes(fastify) {
           include: {
             client: { select: { id: true, name: true, email: true } },
             assignedTo: { select: { id: true, name: true, email: true } },
-            projects: { select: { id: true, code: true, name: true } },
-            activities: { orderBy: { activityAt: 'desc' }, take: 5 },
+            projects: { where:{companyId:req.user.companyId,deletedAt:null},select: { id: true, code: true, name: true } },
+            activities: { where:{companyId:req.user.companyId},orderBy: { activityAt: 'desc' }, take: 5 },
           },
         });
         return reply.code(200).send(successResponse({ intakes: leads }, 'Intake requests retrieved'));
@@ -113,6 +114,8 @@ export async function tenantIntakeRoutes(fastify) {
           return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'Intake title is required'));
         }
 
+        if(clientId&&(!UUID_REGEX.test(clientId)||!await prisma.client.findFirst({where:{id:clientId,companyId:req.user.companyId,deletedAt:null},select:{id:true}})))return reply.code(404).send(errorResponse('NOT_FOUND','Client unavailable'));
+        if(assignedToId&&(!UUID_REGEX.test(assignedToId)||!await prisma.user.findFirst({where:{id:assignedToId,companyId:req.user.companyId,deletedAt:null,status:'ACTIVE'},select:{id:true}})))return reply.code(404).send(errorResponse('NOT_FOUND','Assignee unavailable'));
         const intake = await prisma.lead.create({
           data: {
             companyId: req.user.companyId,
@@ -147,6 +150,25 @@ export async function tenantIntakeRoutes(fastify) {
       }
     }
   );
+
+  // Lead activity timeline and follow-up scheduling. Never accept company or actor IDs.
+  fastify.post('/:id/activities',{preHandler:[fastify.authenticate,requireTenantPermission('intake.manage')]},async(req,reply)=>{
+    const parsed=z.object({activityType:z.enum(['NOTE','CALL','EMAIL','MEETING','FOLLOW_UP']),subject:z.string().trim().min(2).max(160),notes:z.string().trim().max(2000).optional(),activityAt:z.string().datetime({offset:true}).optional()}).strict().safeParse(req.body);
+    if(!UUID_REGEX.test(req.params.id)||!parsed.success)return reply.code(400).send(errorResponse('VALIDATION_ERROR','Valid lead activity fields required'));
+    const {activityAt,...fields}=parsed.data, date=activityAt?new Date(activityAt):new Date();
+    if(fields.activityType==='FOLLOW_UP'&&(!activityAt||date<=new Date()||date.getTime()>Date.now()+366*86400000))return reply.code(400).send(errorResponse('VALIDATION_ERROR','Choose a future follow-up within one year'));
+    try{
+      const activity=await prisma.$transaction(async tx=>{
+        const lead=await tx.lead.findFirst({where:{id:req.params.id,companyId:req.user.companyId,deletedAt:null},select:{id:true,status:true}});
+        if(!lead)throw Object.assign(Error('Lead unavailable'),{statusCode:404});
+        if(fields.activityType==='FOLLOW_UP'&&['LOST','CONVERTED'].includes(lead.status))throw Object.assign(Error('Closed leads cannot be scheduled'),{statusCode:409});
+        const item=await tx.leadActivity.create({data:{companyId:req.user.companyId,leadId:lead.id,createdById:req.user.id,activityAt:date,...fields}});
+        await createTenantAuditLog({companyId:req.user.companyId,actorUserId:req.user.id,action:'LEAD_ACTIVITY_CREATED',entityType:'Lead',entityId:lead.id,newValues:{activityId:item.id,type:item.activityType}},tx);
+        return item;
+      });
+      return reply.code(201).send(successResponse({activity}));
+    }catch(e){return reply.code(e.statusCode||500).send(errorResponse('ACTIVITY_ERROR',e.statusCode?e.message:'Unable to save lead activity'))}
+  });
 
   // Review intake (QUALIFIED / WON / LOST)
   fastify.patch(

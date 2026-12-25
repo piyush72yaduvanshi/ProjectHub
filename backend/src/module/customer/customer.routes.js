@@ -5,6 +5,8 @@
  */
 
 import bcrypt from 'bcryptjs';
+import {randomUUID} from 'node:crypto';
+import {z} from 'zod';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
@@ -15,7 +17,7 @@ import { sendEmail } from '../../utils/email.js';
 function handleErr(err, req, reply, fallback) {
   req.log.error({ err }, fallback);
   const status = err.statusCode || 500;
-  return reply.code(status).send(errorResponse(err.code || 'INTERNAL_SERVER_ERROR', err.message || fallback));
+  return reply.code(status).send(errorResponse(status<500?err.code||'CUSTOMER_ERROR':'INTERNAL_SERVER_ERROR', status<500?err.message:fallback));
 }
 
 async function authenticateCustomer(req, reply) {
@@ -26,16 +28,23 @@ async function authenticateCustomer(req, reply) {
   }
   try {
     const decoded = jwt.verify(token, env.JWT_SECRET);
-    if (decoded?.scope !== 'CUSTOMER' || !decoded?.customerId) {
+    if (decoded?.scope !== 'CUSTOMER' || !decoded?.customerId || !decoded?.sessionId || !decoded?.clientId) {
       return reply.code(403).send(errorResponse('FORBIDDEN', 'Invalid customer token scope'));
     }
     const customer = await prisma.customerAccount.findFirst({
-      where: { id: decoded.customerId, companyId: decoded.companyId, status: 'ACTIVE' },
+      where: { id: decoded.customerId, companyId: decoded.companyId, clientId: decoded.clientId, status: 'ACTIVE' },
     });
     if (!customer) {
       return reply.code(401).send(errorResponse('UNAUTHORIZED', 'Customer account inactive or not found'));
     }
+    const [company,client,session]=await Promise.all([
+      prisma.company.findFirst({where:{id:customer.companyId,deletedAt:null,status:{in:['ACTIVE','TRIAL','PENDING']}},select:{id:true}}),
+      prisma.client.findFirst({where:{id:customer.clientId,companyId:customer.companyId,status:'ACTIVE',deletedAt:null},select:{id:true}}),
+      prisma.customerSession.findFirst({where:{id:decoded.sessionId,customerId:customer.id,companyId:customer.companyId,revokedAt:null,expiresAt:{gt:new Date()}},select:{id:true}})
+    ]);
+    if(!company||!client||!session)return reply.code(401).send(errorResponse('UNAUTHORIZED','Customer session unavailable'));
     req.customer = customer;
+    req.customerSessionId=session.id;
   } catch {
     return reply.code(401).send(errorResponse('UNAUTHORIZED', 'Invalid or expired customer token'));
   }
@@ -55,17 +64,15 @@ export default async function customerPortalRoutes(fastify) {
           return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'clientId, name, and valid email are required'));
         }
 
-        const client = await prisma.client.findFirst({ where: { id: clientId, companyId } });
+        const client = await prisma.client.findFirst({ where: { id: clientId, companyId, deletedAt:null,status:'ACTIVE' } });
         if (!client) return reply.code(404).send(errorResponse('NOT_FOUND', 'Client not found'));
 
         const { plainToken, tokenHash } = generateOpaqueToken();
         const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
         const customer = await prisma.customerAccount.upsert({
-          where: { email: normalizedEmail },
+          where: { email: normalizedEmail,companyId,clientId,status:'INVITED' },
           update: {
-            companyId,
-            clientId,
             name: String(name).trim(),
             status: 'INVITED',
             inviteTokenHash: tokenHash,
@@ -87,7 +94,7 @@ export default async function customerPortalRoutes(fastify) {
           to: normalizedEmail,
           subject: 'Your ProjectHub Customer Portal Invitation',
           text: `Hi ${name}, activate your customer portal account: ${env.APP_URL}/customer/activate?token=${plainToken}`,
-          html: `<p>Hi ${name},</p><p>You have been invited to the ProjectHub Customer Portal.</p><p><a href="${env.APP_URL}/customer/activate?token=${plainToken}">Activate Account</a></p>`,
+          html: `<p>Hello,</p><p>You have been invited to the ProjectHub Customer Portal.</p><p><a href="${env.APP_URL}/customer/activate?token=${plainToken}">Activate Account</a></p>`,
           idempotencyKey: `cust-invite:${customer.id}:${tokenHash.slice(0, 8)}`,
         }).catch(() => {});
 
@@ -101,6 +108,7 @@ export default async function customerPortalRoutes(fastify) {
           )
         );
       } catch (err) {
+        if(err.code==='P2002')return reply.code(409).send(errorResponse('INVITE_CONFLICT','This email cannot be invited. Contact the administrator.'));
         return handleErr(err, req, reply, 'Failed to invite customer');
       }
     }
@@ -115,19 +123,20 @@ export default async function customerPortalRoutes(fastify) {
       }
       const tokenHash = hashOpaqueToken(token);
       const customer = await prisma.customerAccount.findFirst({
-        where: { inviteTokenHash: tokenHash, inviteExpiresAt: { gt: new Date() } },
+        where: { inviteTokenHash: tokenHash, inviteExpiresAt: { gt: new Date() }, status:'INVITED' },
       });
       if (!customer) {
         return reply.code(400).send(errorResponse('INVALID_TOKEN', 'Invalid or expired activation token'));
       }
       const passwordHash = await bcrypt.hash(password, 10);
       const updated = await prisma.customerAccount.update({
-        where: { id: customer.id },
+        where: { id: customer.id,inviteTokenHash:tokenHash,status:'INVITED',inviteExpiresAt:{gt:new Date()} },
         data: { passwordHash, status: 'ACTIVE', inviteTokenHash: null, inviteExpiresAt: null },
         select: { id: true, name: true, email: true, clientId: true, companyId: true, status: true },
       });
       return reply.code(200).send(successResponse({ customer: updated }, 'Customer account activated'));
     } catch (err) {
+      if(err.code==='P2025')return reply.code(400).send(errorResponse('INVALID_TOKEN','Invalid or expired activation token'));
       return handleErr(err, req, reply, 'Failed to activate customer account');
     }
   });
@@ -144,11 +153,21 @@ export default async function customerPortalRoutes(fastify) {
       const ok = await bcrypt.compare(password, customer.passwordHash);
       if (!ok) return reply.code(401).send(errorResponse('INVALID_CREDENTIALS', 'Invalid email or password'));
 
-      await prisma.customerAccount.update({ where: { id: customer.id }, data: { lastLoginAt: new Date() } });
+      const [company,client]=await Promise.all([
+        prisma.company.findFirst({where:{id:customer.companyId,deletedAt:null,status:{in:['ACTIVE','TRIAL','PENDING']}},select:{id:true}}),
+        prisma.client.findFirst({where:{id:customer.clientId,companyId:customer.companyId,status:'ACTIVE',deletedAt:null},select:{id:true}})
+      ]);
+      if(!company||!client)return reply.code(403).send(errorResponse('FORBIDDEN','Customer access unavailable'));
+      const session=await prisma.$transaction(async tx=>{
+        const created=await tx.customerSession.create({data:{customerId:customer.id,companyId:customer.companyId,refreshTokenHash:generateOpaqueToken().tokenHash,expiresAt:new Date(Date.now()+24*3600000)},select:{id:true}});
+        await tx.customerAccount.update({where:{id:customer.id},data:{lastLoginAt:new Date()}});
+        return created;
+      });
 
       const accessToken = jwt.sign(
         {
           scope: 'CUSTOMER',
+          sessionId:session.id,
           customerId: customer.id,
           clientId: customer.clientId,
           companyId: customer.companyId,
@@ -171,10 +190,14 @@ export default async function customerPortalRoutes(fastify) {
     }
   });
 
+  fastify.post('/logout',{preHandler:[authenticateCustomer]},async(req,reply)=>{
+    await prisma.customerSession.updateMany({where:{id:req.customerSessionId,companyId:req.customer.companyId,customerId:req.customer.id,revokedAt:null},data:{revokedAt:new Date()}});
+    return reply.send(successResponse({loggedOut:true}));
+  });
   // Customer profile
   fastify.get('/me', { preHandler: [authenticateCustomer] }, async (req, reply) => {
-    const client = await prisma.client.findUnique({
-      where: { id: req.customer.clientId },
+    const client = await prisma.client.findFirst({
+      where: { id: req.customer.clientId, companyId:req.customer.companyId,deletedAt:null },
       select: { id: true, name: true, email: true, phone: true, website: true },
     });
     return reply.code(200).send(
@@ -202,12 +225,12 @@ export default async function customerPortalRoutes(fastify) {
         deletedAt: null,
         status: { not: 'ARCHIVED' },
       },
-      orderBy: { updatedAt: 'desc' },
+      orderBy: [{ updatedAt: 'desc' },{id:'asc'}],
+      take:100,
       select: {
         id: true,
         code: true,
         name: true,
-        description: true,
         stage: true,
         status: true,
         startDate: true,
@@ -222,6 +245,7 @@ export default async function customerPortalRoutes(fastify) {
     const project = await prisma.project.findFirst({
       where: {
         id: req.params.id,
+        status:{not:'ARCHIVED'},
         companyId: req.customer.companyId,
         clientId: req.customer.clientId,
         deletedAt: null,
@@ -230,22 +254,21 @@ export default async function customerPortalRoutes(fastify) {
         id: true,
         code: true,
         name: true,
-        description: true,
         stage: true,
         status: true,
         startDate: true,
         targetEndDate: true,
         completedAt: true,
         documents: {
-          where: { status: { in: ['PUBLISHED', 'VERIFIED'] }, deletedAt: null },
+          where: {companyId:req.customer.companyId,status: { in: ['PUBLISHED', 'LOCKED'] },publishedVersionId:{not:null}, deletedAt: null },
           select: { id: true, title: true, status: true, publishedAt: true },
         },
         designs: {
-          where: { status: 'APPROVED' },
+          where: {companyId:req.customer.companyId,status: 'APPROVED' },
           select: { id: true, name: true, status: true, updatedAt: true },
         },
         stageHistory: {
-          orderBy: { changedAt: 'asc' },
+          where:{companyId:req.customer.companyId},orderBy: { changedAt: 'asc' },take:100,
           select: { id: true, fromStage: true, toStage: true, changedAt: true },
         },
       },
@@ -254,6 +277,13 @@ export default async function customerPortalRoutes(fastify) {
     return reply.code(200).send(successResponse({ project }, 'Customer project retrieved'));
   });
 
+  fastify.get('/invoices',{preHandler:[authenticateCustomer]},async(req,reply)=>{
+    const where={companyId:req.customer.companyId,clientId:req.customer.clientId,project:{companyId:req.customer.companyId,clientId:req.customer.clientId,deletedAt:null,status:{not:'ARCHIVED'}}};
+    const invoices=await prisma.projectLedgerEntry.findMany({where:{...where,kind:'INVOICE'},select:{id:true,reference:true,title:true,currency:true,amount:true,effectiveAt:true,project:{select:{name:true,code:true}}},orderBy:[{effectiveAt:'desc'},{id:'asc'}],take:100});
+    const paid=invoices.length?await prisma.projectLedgerEntry.groupBy({by:['invoiceId'],where:{...where,kind:'PAYMENT',invoiceId:{in:invoices.map(i=>i.id)}},_sum:{amount:true}}):[];
+    const totals=new Map(paid.map(p=>[p.invoiceId,p._sum.amount]));
+    return successResponse({invoices:invoices.map(i=>({...i,received:totals.get(i.id)||'0',outstanding:i.amount.minus(totals.get(i.id)||0).toString()})),limited:invoices.length===100});
+  });
   // Customer quotations & accept/reject
   fastify.get('/quotations', { preHandler: [authenticateCustomer] }, async (req, reply) => {
     const quotations = await prisma.quotation.findMany({
@@ -289,17 +319,18 @@ export default async function customerPortalRoutes(fastify) {
       where: { id: req.params.id, companyId: req.customer.companyId, clientId: req.customer.clientId },
     });
     if (!q) return reply.code(404).send(errorResponse('NOT_FOUND', 'Quotation not found'));
-    if (q.status !== 'SUBMITTED') {
+    if (q.status !== 'SUBMITTED' || (q.validUntil&&q.validUntil<=new Date())) {
       return reply.code(409).send(errorResponse('INVALID_STATUS', 'Only submitted quotations can be responded to'));
     }
-    const updated = await prisma.quotation.update({
-      where: { id: q.id },
+    const updated = await prisma.quotation.updateMany({
+      where: { id: q.id,companyId:req.customer.companyId,clientId:req.customer.clientId,status:'SUBMITTED',OR:[{validUntil:null},{validUntil:{gt:new Date()}}] },
       data: {
         status: decision,
         ...(decision === 'APPROVED' ? { approvedAt: new Date() } : { rejectedAt: new Date(), rejectionReason: reason }),
       },
     });
-    return reply.code(200).send(successResponse({ quotation: updated }, `Quotation ${decision}`));
+    if(updated.count!==1)return reply.code(409).send(errorResponse('INVALID_STATUS','Quotation is no longer available for response'));
+    return reply.code(200).send(successResponse({ id:q.id,status:decision }, `Quotation ${decision}`));
   });
 
   // Customer support tickets (never returns isInternal comments)
@@ -309,7 +340,7 @@ export default async function customerPortalRoutes(fastify) {
       orderBy: { createdAt: 'desc' },
       include: {
         comments: {
-          where: { isInternal: false },
+          where: { companyId:req.customer.companyId,isInternal: false },
           orderBy: { createdAt: 'asc' },
         },
       },
@@ -319,11 +350,13 @@ export default async function customerPortalRoutes(fastify) {
 
   fastify.post('/tickets', { preHandler: [authenticateCustomer] }, async (req, reply) => {
     const { subject, description, category = 'SUPPORT', priority = 'MEDIUM', projectId = null } = req.body || {};
-    if (!subject || !description) {
+    const input=z.object({subject:z.string().trim().min(2).max(160),description:z.string().trim().min(2).max(4000),category:z.string().max(50).optional(),priority:z.enum(['LOW','MEDIUM','HIGH','CRITICAL']).optional(),projectId:z.string().uuid().nullable().optional()}).strict().safeParse(req.body);
+    if (!input.success) {
       return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'subject and description are required'));
     }
+    if(projectId&&!await prisma.project.findFirst({where:{id:projectId,companyId:req.customer.companyId,clientId:req.customer.clientId,deletedAt:null,status:{not:'ARCHIVED'}},select:{id:true}}))return reply.code(404).send(errorResponse('NOT_FOUND','Project unavailable'));
     const now = new Date();
-    const ticketNumber = `TKT-${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const ticketNumber = `TKT-${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}-${randomUUID().slice(0,12)}`;
     const ticket = await prisma.supportTicket.create({
       data: {
         companyId: req.customer.companyId,
@@ -342,7 +375,7 @@ export default async function customerPortalRoutes(fastify) {
 
   fastify.post('/tickets/:id/comments', { preHandler: [authenticateCustomer] }, async (req, reply) => {
     const body = String(req.body?.body || '').trim();
-    if (!body) return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'Comment body required'));
+    if (!body||body.length>4000) return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'Comment body required'));
     const ticket = await prisma.supportTicket.findFirst({
       where: { id: req.params.id, companyId: req.customer.companyId, reporterCustomerId: req.customer.id },
     });

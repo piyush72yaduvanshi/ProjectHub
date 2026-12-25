@@ -1,7 +1,7 @@
 // Single, fail-closed policy for the new board and project knowledge assistant.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid=value=>typeof value==='string'&&uuid.test(value);
-const permissions=['projects.read','tasks.read','tasks.manage','documents.read','qa.read'];
+const permissions=['projects.read','tasks.read','tasks.manage','documents.read','qa.read','designs.read'];
 export async function getWorkspaceAccess(db,user,projectId,now=new Date()){
   if(!user?.companyId||!isUuid(projectId)||user.scope==='PLATFORM')return null;
   const project=await db.project.findFirst({
@@ -30,7 +30,7 @@ export async function getWorkspaceAccess(db,user,projectId,now=new Date()){
   const canManageTasks=canReadTasks&&editable&&can('tasks.manage')&&writable;
   const canUpdateOwnTasks=!full&&!overviewOnly&&canReadTasks&&can('tasks.manage')&&writable&&member?.access!=='VIEW';
   return {project,admin,owner,scope:full?'project':overviewOnly?'overview':'assigned',canReadTasks,canManageTasks,canUpdateOwnTasks,
-    canReadDocs:full&&can('documents.read'),canReadQa:full&&can('qa.read'),canUseExternal:(admin||owner)&&full,
+    canReadDocs:full&&can('documents.read'),canReadQa:full&&can('qa.read'),canReadDesigns:full&&can('designs.read'),canUseExternal:(admin||owner)&&full,
     taskWhere:{companyId:user.companyId,projectId,deletedAt:null,...(!full?{assignedToId:user.id}:{})}};
 }
-export const publicCapabilities=a=>({scope:a.scope,canReadTasks:a.canReadTasks,canManageTasks:a.canManageTasks,canUpdateOwnTasks:a.canUpdateOwnTasks,canReadDocs:a.canReadDocs,canReadQa:a.canReadQa,canUseExternal:a.canUseExternal});
+export const publicCapabilities=a=>({scope:a.scope,canReadTasks:a.canReadTasks,canManageTasks:a.canManageTasks,canUpdateOwnTasks:a.canUpdateOwnTasks,canReadDocs:a.canReadDocs,canReadQa:a.canReadQa,canReadDesigns:a.canReadDesigns,canUseExternal:a.canUseExternal});

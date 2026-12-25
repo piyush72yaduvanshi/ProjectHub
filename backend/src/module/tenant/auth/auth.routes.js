@@ -85,12 +85,17 @@ export default async function tenantAuthRoutes(fastify) {
           createdAt: true,
           company: { select: { id: true, name: true, slug: true, status: true } },
           memberships: {
+            where:{role:{isActive:true}},
             select: {
+              companyId:true,
               role: {
                 select: {
                   id: true,
                   name: true,
                   slug: true,
+                  companyId:true,
+                  isSystem:true,
+                  isActive:true,
                   permissions: { select: { permission: { select: { code: true } } } },
                 },
               },
@@ -98,14 +103,16 @@ export default async function tenantAuthRoutes(fastify) {
           },
         },
       });
-      const roles = (user?.memberships || []).map((m) => ({
+      const memberships=(user?.memberships||[]).filter(m=>m.companyId===user.companyId&&m.role?.companyId===user.companyId&&m.role.isActive);
+      const roles = memberships.map((m) => ({
         id: m.role.id,
         name: m.role.name,
         slug: m.role.slug,
+        isSystem:m.role.isSystem,
       }));
       const permissions = [
         ...new Set(
-          (user?.memberships || []).flatMap((m) =>
+          memberships.flatMap((m) =>
             (m.role.permissions || []).map((p) => p.permission.code)
           )
         ),

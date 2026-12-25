@@ -62,7 +62,9 @@ export default function TenantLayout({ children }) {
 
     const connect = () => {
       if (disposed) return;
-      ws = new WebSocket(buildWsUrl(token));
+      const currentToken=localStorage.getItem('projecthub_token');
+      if(!currentToken)return;
+      ws = new WebSocket(buildWsUrl(currentToken));
       ws.onmessage = (evt) => {
         try {
           const parsed = JSON.parse(evt.data);
@@ -109,18 +111,18 @@ export default function TenantLayout({ children }) {
 
   const navItems = [
     { name: 'My Role Workspace', path: '/workspace/my-work', icon: FolderKanban },
-    { name: 'Project Dashboard', path: '/workspace/dashboard', icon: LayoutDashboard },
-    { name: 'Analytics', path: '/workspace/analytics', icon: BarChart3 },
-    { name: 'Projects', path: '/workspace/projects', icon: FolderKanban },
-    { name: 'Intake & Clients', path: '/workspace/intake', icon: Inbox },
-    { name: 'Quotations', path: '/workspace/quotations', icon: FileSpreadsheet },
-    { name: 'Approval Inbox', path: '/workspace/approvals', icon: CheckSquare },
-    { name: 'File Library', path: '/workspace/files', icon: FolderOpen },
-    { name: 'Team Chat', path: '/workspace/chat', icon: MessageSquare },
-    { name: 'Support Desk', path: '/workspace/support', icon: LifeBuoy },
-    { name: 'Calendar', path: '/workspace/calendar', icon: Calendar },
+    ...(hasPermission('projects.read')?[{ name: 'Project Dashboard', path: '/workspace/dashboard', icon: LayoutDashboard }]:[]),
+    ...(hasPermission('projects.read')?[{ name: 'Analytics', path: '/workspace/analytics', icon: BarChart3 }]:[]),
+    ...(hasPermission('projects.read')?[{ name: 'Projects', path: '/workspace/projects', icon: FolderKanban }]:[]),
+    ...(hasPermission('intake.read')?[{ name: 'Intake & Clients', path: '/workspace/intake', icon: Inbox }]:[]),
+    ...(hasPermission('quotations.read')?[{ name: 'Quotations', path: '/workspace/quotations', icon: FileSpreadsheet }]:[]),
+    ...(hasPermission('verification.review')?[{ name: 'Approval Inbox', path: '/workspace/approvals', icon: CheckSquare }]:[]),
+    ...(hasPermission('files.read')?[{ name: 'File Library', path: '/workspace/files', icon: FolderOpen }]:[]),
+    ...(hasPermission('chat.read')?[{ name: 'Team Chat', path: '/workspace/chat', icon: MessageSquare }]:[]),
+    ...(hasPermission('support.read')?[{ name: 'Support Desk', path: '/workspace/support', icon: LifeBuoy }]:[]),
+    ...(hasPermission('calendar.read')?[{ name: 'Calendar', path: '/workspace/calendar', icon: Calendar }]:[]),
     { name: 'Notifications', path: '/workspace/notifications', icon: Bell },
-    { name: 'API & Webhooks', path: '/workspace/integrations', icon: KeyRound },
+    ...(hasPermission('apikeys.manage')?[{ name: 'API & Webhooks', path: '/workspace/integrations', icon: KeyRound }]:[]),
     ...(hasPermission('users.read')
       ? [{ name: 'Users & Invitations', path: '/workspace/users', icon: Users }]
       : []),
@@ -130,7 +132,8 @@ export default function TenantLayout({ children }) {
     ...(hasPermission('teams.read')
       ? [{ name: 'Teams & Departments', path: '/workspace/teams', icon: Layers }]
       : []),
-    { name: 'Billing & Plan', path: '/workspace/billing', icon: CreditCard },
+    ...(hasPermission('finance.read')?[{name:'Project Finance',path:'/workspace/finance',icon:CreditCard}]:[]),
+    ...(hasPermission('roles.manage')?[{ name: 'Billing & Plan', path: '/workspace/billing', icon: CreditCard }]:[]),
     { name: 'Profile & Sessions', path: '/workspace/profile', icon: UserCircle },
   ];
 

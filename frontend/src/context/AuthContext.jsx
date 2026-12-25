@@ -103,8 +103,7 @@ export const AuthProvider = ({ children }) => {
 
   const hasPermission = (permissionCode) => {
     if (!user) return false;
-    const slugs = (user.roles || []).map((r) => r.slug);
-    if (slugs.includes('company-admin') || slugs.includes('admin')) return true;
+    if ((user.roles||[]).some(r=>r.isSystem===true&&['company-admin','admin'].includes(r.slug))) return true;
     return (user.permissions || []).includes(permissionCode);
   };
 
