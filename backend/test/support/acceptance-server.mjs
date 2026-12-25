@@ -18,20 +18,23 @@ const {default:authPlugin}=await import('../../src/plugins/auth.js');
 const {default:corsPlugin}=await import('../../src/plugins/cors.js');
 const {default:authRoutes}=await import('../../src/module/tenant/auth/auth.routes.js');
 const {default:workspaceRoutes}=await import('../../src/module/tenant/workspace/workspace.routes.js');
+const {tenantIntakeRoutes,tenantClientRoutes}=await import('../../src/module/tenant/intake/intake.routes.js');
+const {default:financeRoutes}=await import('../../src/module/tenant/finance/finance.routes.js');
+const {default:customerRoutes}=await import('../../src/module/customer/customer.routes.js');
 const {default:ragRoutes}=await import('../../src/module/tenant/ai/rag.routes.js');
 const {tenantNotificationRoutes}=await import('../../src/module/tenant/sessions/sessions.routes.js');
 const {registerWsPlugin}=await import('../../src/module/realtime/wsHub.js');
 const {loginTenantUser}=await import('../../src/module/tenant/auth/auth.service.js');
 const suffix=randomUUID(),password=randomBytes(24).toString('base64url'),passwordHash=await bcrypt.hash(password,8);
-const allowed=['projects.read','tasks.read','documents.read','qa.read'];
+const allowed=['projects.read','tasks.read','documents.read','qa.read','intake.read','intake.manage','quotations.read','finance.read','finance.manage'];
 const permissions=await Promise.all(allowed.map(code=>db.permission.upsert({where:{code},update:{},create:{code,module:code.split('.')[0],action:code.split('.')[1]}})));
-const companies=[],admins=[],viewers=[],loadActors=[];
+const companies=[],admins=[],viewers=[],loadActors=[],bdes=[],customers=[],accounts=[];
 async function seedTenant(label,users=5){
  const c=await db.company.create({data:{name:'Acceptance '+label,slug:'acceptance-'+label+'-'+suffix,email:label+'-'+suffix+'@example.invalid',phone:'0000000000',status:'ACTIVE'}});
  companies.push(c.id);
  const adminRole=await db.role.create({data:{companyId:c.id,name:'Test Admin',slug:'company-admin',isSystem:true}});
  const viewerRole=await db.role.create({data:{companyId:c.id,name:'Test Viewer',slug:'viewer',isSystem:false}});
- await db.rolePermission.createMany({data:permissions.map(p=>({roleId:viewerRole.id,permissionId:p.id}))});
+ await db.rolePermission.createMany({data:permissions.filter(p=>['projects.read','tasks.read','documents.read','qa.read'].includes(p.code)).map(p=>({roleId:viewerRole.id,permissionId:p.id}))});
  const createUser=async(i,role)=>{
    const email=label+'-'+i+'-'+suffix+'@example.invalid';
    const u=await db.user.create({data:{companyId:c.id,email,name:'Acceptance '+label+' '+i,passwordHash,status:'ACTIVE'}});
@@ -39,7 +42,18 @@ async function seedTenant(label,users=5){
    return u;
  };
  const owner=await createUser('owner',adminRole),viewer=await createUser('viewer',viewerRole);
- const project=await db.project.create({data:{companyId:c.id,name:'Acceptance Project '+label,code:'ACCEPT-'+label+'-'+suffix,description:'Synthetic acceptance project',ownerId:owner.id,createdById:owner.id,priority:1,stage:'EXECUTION'}});
+ const bdeRole=await db.role.create({data:{companyId:c.id,name:'Business Development Executive',slug:'business-development-executive',isSystem:false}});
+ await db.rolePermission.createMany({data:permissions.filter(p=>['intake.read','intake.manage'].includes(p.code)).map(p=>({roleId:bdeRole.id,permissionId:p.id}))});
+ const bde=await createUser('bde',bdeRole);
+ const accountRole=await db.role.create({data:{companyId:c.id,name:'Accounts Finance',slug:'accounts-finance',isSystem:false}});
+ await db.rolePermission.createMany({data:permissions.filter(p=>['finance.read','finance.manage','quotations.read'].includes(p.code)).map(p=>({roleId:accountRole.id,permissionId:p.id}))});
+ const accountant=await createUser('accountant',accountRole);
+ const client=await db.client.create({data:{companyId:c.id,name:'Acceptance client '+label,createdById:owner.id}});
+ const customerEmail='customer-'+label+'-'+suffix+'@example.invalid';
+ await db.customerAccount.create({data:{companyId:c.id,clientId:client.id,name:'Acceptance client '+label,email:customerEmail,passwordHash,status:'ACTIVE'}});
+ const lead=await db.lead.create({data:{companyId:c.id,title:'Acceptance prospect '+label,clientId:client.id,createdById:bde.id,assignedToId:bde.id}});
+ const quote=await db.quotation.create({data:{companyId:c.id,clientId:client.id,quotationNo:'QUOTE-'+label+'-'+suffix,title:'Acceptance proposal '+label,status:'SUBMITTED',subtotal:100,tax:0,total:100,preparedById:owner.id,validUntil:new Date(Date.now()+86400000)}});
+ const project=await db.project.create({data:{companyId:c.id,clientId:client.id,name:'Acceptance Project '+label,code:'ACCEPT-'+label+'-'+suffix,description:'Synthetic acceptance project',ownerId:owner.id,createdById:owner.id,priority:1,stage:'EXECUTION'}});
  await db.projectMember.create({data:{companyId:c.id,projectId:project.id,userId:viewer.id,access:'VIEW'}});
  const marker='RAG-evidence-'+label+'-'+suffix;
  const task=await db.task.create({data:{companyId:c.id,projectId:project.id,title:'Login regression '+label,description:marker,createdById:owner.id,assignedToId:owner.id,priority:'HIGH'}});
@@ -52,6 +66,9 @@ async function seedTenant(label,users=5){
  }
  admins.push({email:owner.email,password,projectId:project.id,projectName:project.name,taskId:task.id,marker});
  viewers.push({email:viewer.email,password,projectId:project.id});
+ bdes.push({email:bde.email,password,leadId:lead.id,leadTitle:lead.title});
+ customers.push({email:customerEmail,password,projectId:project.id,projectName:project.name,quoteId:quote.id});
+ accounts.push({email:accountant.email,password,projectId:project.id});
 }
 await seedTenant('a');await seedTenant('b');
 for(const actor of loadActors)actor.deniedProjectId=admins[actor.tenant==='a'?1:0].projectId;
@@ -61,9 +78,13 @@ await app.register(authRoutes,{prefix:'/api/v1/auth'});
 await app.register(tenantNotificationRoutes,{prefix:'/api/v1/tenant/notifications'});
 await app.register(workspaceRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(ragRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await app.register(tenantIntakeRoutes,{prefix:'/api/v1/tenant/intake'});
+await app.register(tenantClientRoutes,{prefix:'/api/v1/tenant/clients'});
+await app.register(customerRoutes,{prefix:'/api/v1/customer'});
+await app.register(financeRoutes,{prefix:'/api/v1/tenant/finance'});
 app.get('/acceptance-health',async()=>({ok:true}));
 await app.listen({host:'127.0.0.1',port:5000});
-await writeFile(process.env.ACCEPTANCE_FIXTURE,JSON.stringify({admins,viewers}),{mode:0o600});
+await writeFile(process.env.ACCEPTANCE_FIXTURE,JSON.stringify({admins,viewers,bdes,customers,accounts}),{mode:0o600});
 await writeFile(process.env.ACCEPTANCE_LOAD_FIXTURE,JSON.stringify({schemaVersion:1,baseUrl:'http://127.0.0.1:5000',expiresAt:new Date(Date.now()+12*60_000).toISOString(),accounts:loadActors}),{mode:0o600});
 console.log('Acceptance server ready with two synthetic tenants and ten distinct load accounts.');
 async function stop(){

@@ -41,6 +41,8 @@ export const PHASE4_PERMISSIONS = [
   ['support.manage', 'support', 'manage', 'Create, assign, and resolve support tickets'],
   ['calendar.read', 'calendar', 'read', 'View calendar events'],
   ['calendar.manage', 'calendar', 'manage', 'Create and update calendar events'],
+  ['finance.read','finance','read','View project invoice, receipt and expense ledger'],
+  ['finance.manage','finance','manage','Record project invoices, receipts and expenses'],
   ['customers.manage', 'customers', 'manage', 'Invite and manage customer portal accounts'],
   ['apikeys.manage', 'apikeys', 'manage', 'Create, rotate, and revoke API keys'],
   ['webhooks.manage', 'webhooks', 'manage', 'Manage outgoing webhooks'],

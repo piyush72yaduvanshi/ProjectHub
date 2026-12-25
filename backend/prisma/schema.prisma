@@ -715,6 +715,8 @@ model Company {
   sectionReviews       SectionReview[]
   editRequests         EditRequest[]
   
+  projectLedgerEntries ProjectLedgerEntry[]
+
   @@index([status])
   @@index([slug])
   @@map("companies")
@@ -874,6 +876,8 @@ model User {
   projectStageChanges       ProjectStageHistory[] @relation("ProjectStageChangeActor")
   sectionPermissions        SectionPermission[] @relation("SectionPermissionUser")
   designsCreated            Design[] @relation("DesignCreator")
+  projectLedgerEntries ProjectLedgerEntry[]
+
   @@index([companyId])
   @@index([companyId, managerId])
   @@index([managerId])
@@ -1330,6 +1334,8 @@ model Client {
   leads       Lead[]
   quotations  Quotation[]
 
+  projectLedgerEntries ProjectLedgerEntry[]
+
   @@index([companyId])
   @@index([companyId, name])
   @@map("clients")
@@ -1492,6 +1498,8 @@ model Project {
   projectPoc      ProjectPoc?
   handbook        Handbook?
   aiRequests      AIRequest[]
+
+  ledgerEntries ProjectLedgerEntry[]
 
   @@unique([companyId, code])
   @@index([companyId, id])
@@ -3882,4 +3890,45 @@ model BackgroundJobRun {
   @@index([jobName, createdAt])
   @@index([status])
   @@map("background_job_runs")
+}
+
+
+// Operational customer-project ledger, separate from SaaS subscription invoices.
+// Customer receipts are recorded manually; this model never executes bank transfers.
+enum ProjectLedgerKind {
+  INVOICE
+  PAYMENT
+  EXPENSE
+}
+
+model ProjectLedgerEntry {
+  id          String @id @default(uuid()) @db.Uuid
+  companyId   String @db.Uuid
+  projectId   String @db.Uuid
+  createdById String @db.Uuid
+  clientId    String? @db.Uuid
+  requestId   String @db.Uuid
+  kind        ProjectLedgerKind
+  reference   String
+  title       String
+  amount      Decimal @db.Decimal(14,2)
+  currency    String @db.VarChar(3)
+  effectiveAt DateTime
+  invoiceId   String? @db.Uuid
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields:[companyId],references:[id],onDelete:Restrict)
+  project Project @relation(fields:[projectId],references:[id],onDelete:Restrict)
+  createdBy User @relation(fields:[createdById],references:[id],onDelete:Restrict)
+  client Client? @relation(fields:[clientId],references:[id],onDelete:Restrict)
+  invoice ProjectLedgerEntry? @relation("LedgerPayments",fields:[invoiceId],references:[id],onDelete:Restrict)
+  payments ProjectLedgerEntry[] @relation("LedgerPayments")
+
+  @@unique([companyId,requestId])
+  @@unique([companyId,kind,reference])
+  @@index([companyId,projectId,kind])
+  @@index([companyId,kind,currency])
+  @@index([companyId,invoiceId])
+  @@index([companyId,clientId,kind])
+  @@map("project_ledger_entries")
 }

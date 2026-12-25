@@ -19,6 +19,7 @@ const TenantUsersPage = lazy(() => import('./pages/tenant/TenantUsersPage.jsx'))
 const TenantRolesPage = lazy(() => import('./pages/tenant/TenantRolesPage.jsx'));
 const TenantTeamsPage = lazy(() => import('./pages/tenant/TenantTeamsPage.jsx'));
 const TenantProfileSessionsPage = lazy(() => import('./pages/tenant/TenantProfileSessionsPage.jsx'));
+const TenantProjectFinancePage=lazy(()=>import('./pages/tenant/TenantProjectFinancePage.jsx'));
 const TenantBillingPage = lazy(() => import('./pages/tenant/TenantBillingPage.jsx'));
 const TenantProjectDashboardPage = lazy(() => import('./pages/tenant/TenantProjectDashboardPage.jsx'));
 const TenantAnalyticsPage = lazy(() => import('./pages/tenant/TenantAnalyticsPage.jsx'));
@@ -79,6 +80,7 @@ export default function AppRoutes() {
         <Route path="/workspace/roles" element={<ProtectedRoute><TenantRolesPage /></ProtectedRoute>} />
         <Route path="/workspace/teams" element={<ProtectedRoute><TenantTeamsPage /></ProtectedRoute>} />
         <Route path="/workspace/profile" element={<ProtectedRoute><TenantProfileSessionsPage /></ProtectedRoute>} />
+        <Route path="/workspace/finance" element={<ProtectedRoute><TenantProjectFinancePage /></ProtectedRoute>} />
         <Route path="/workspace/billing" element={<ProtectedRoute><TenantBillingPage /></ProtectedRoute>} />
         <Route path="/workspace/dashboard" element={<ProtectedRoute><TenantProjectDashboardPage /></ProtectedRoute>} />
         <Route path="/workspace/analytics" element={<ProtectedRoute><TenantAnalyticsPage /></ProtectedRoute>} />
@@ -98,6 +100,7 @@ export default function AppRoutes() {
 
         {/* Customer Portal */}
         <Route path="/customer" element={<CustomerPortalPage />} />
+        <Route path="/customer/activate" element={<CustomerPortalPage />} />
 
         {/* Admin Routes */}
         <Route path="/admin/login" element={<AdminLoginPage />} />

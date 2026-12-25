@@ -1,203 +1,48 @@
-/**
- * Separate Customer Portal (/customer)
- */
-
-import React, { useState, useEffect, useCallback } from 'react';
-import { customerPortalApi } from '../../api/tenantApi';
-import { Box, FolderKanban, FileSpreadsheet, LifeBuoy, LogOut } from 'lucide-react';
-
-export default function CustomerPortalPage() {
-  const [token, setToken] = useState(() => localStorage.getItem('customerToken') || '');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [profile, setProfile] = useState(null);
-  const [projects, setProjects] = useState([]);
-  const [quotations, setQuotations] = useState([]);
-  const [tickets, setTickets] = useState([]);
-  const [ticketForm, setTicketForm] = useState({ subject: '', description: '' });
-  const [error, setError] = useState('');
-
-  const loadPortal = useCallback(async (custToken) => {
-    if (!custToken) return;
-    try {
-      const [me, pr, qt, tk] = await Promise.all([
-        customerPortalApi.getMe(custToken),
-        customerPortalApi.listProjects(custToken),
-        customerPortalApi.listQuotations(custToken),
-        customerPortalApi.listTickets(custToken),
-      ]);
-      setProfile(me.data?.customer || null);
-      setProjects(pr.data?.projects || []);
-      setQuotations(qt.data?.quotations || []);
-      setTickets(tk.data?.tickets || []);
-    } catch {
-      localStorage.removeItem('customerToken');
-      setToken('');
-    }
-  }, []);
-
-  useEffect(() => {
-    if (token) loadPortal(token);
-  }, [token, loadPortal]);
-
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    setError('');
-    try {
-      const res = await customerPortalApi.login(email, password);
-      const t = res.data?.accessToken;
-      if (t) {
-        localStorage.setItem('customerToken', t);
-        setToken(t);
-      }
-    } catch (err) {
-      setError(err.response?.data?.message || 'Login failed');
-    }
-  };
-
-  if (!token) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-        <form onSubmit={handleLogin} className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
-          <div className="flex items-center gap-2 text-slate-100 font-bold text-lg">
-            <Box className="w-5 h-5 text-indigo-400" />
-            Customer Portal
-          </div>
-          {error && <div className="p-2.5 rounded bg-red-500/10 border border-red-500/30 text-red-300 text-xs">{error}</div>}
-          <input
-            type="email"
-            required
-            placeholder="Customer Email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
-          />
-          <input
-            type="password"
-            required
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
-          />
-          <button type="submit" className="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium">
-            Sign In to Customer Portal
-          </button>
-        </form>
-      </div>
-    );
-  }
-
-  return (
-    <div className="min-h-screen bg-slate-950 text-slate-200 p-6">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-100">ProjectHub Customer Portal</h1>
-            <p className="text-xs text-slate-400">Signed in as {profile?.name} ({profile?.email})</p>
-          </div>
-          <button
-            onClick={() => {
-              localStorage.removeItem('customerToken');
-              setToken('');
-            }}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Sign Out
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
-            <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-              <FolderKanban className="w-4 h-4 text-indigo-400" /> Your Projects ({projects.length})
-            </h2>
-            {projects.length === 0 ? (
-              <p className="text-xs text-slate-500">No active projects assigned yet.</p>
-            ) : (
-              projects.map((p) => (
-                <div key={p.id} className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs">
-                  <div className="font-medium text-slate-100">{p.code} — {p.name}</div>
-                  <div className="text-slate-400 mt-0.5">Stage: {p.stage} • Status: {p.status}</div>
-                </div>
-              ))
-            )}
-          </div>
-
-          <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
-            <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-              <FileSpreadsheet className="w-4 h-4 text-indigo-400" /> Quotations ({quotations.length})
-            </h2>
-            {quotations.length === 0 ? (
-              <p className="text-xs text-slate-500">No quotations awaiting response.</p>
-            ) : (
-              quotations.map((q) => (
-                <div key={q.id} className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs flex items-center justify-between">
-                  <div>
-                    <div className="font-medium text-slate-100">{q.quotationNo} — {q.currency} {Number(q.total).toFixed(2)}</div>
-                    <div className="text-slate-400">{q.status}</div>
-                  </div>
-                  {q.status === 'SUBMITTED' && (
-                    <div className="space-x-2">
-                      <button
-                        onClick={async () => {
-                          await customerPortalApi.respondQuotation(token, q.id, 'APPROVED');
-                          await loadPortal(token);
-                        }}
-                        className="px-2 py-1 rounded bg-emerald-600/20 text-emerald-300"
-                      >
-                        Accept
-                      </button>
-                      <button
-                        onClick={async () => {
-                          await customerPortalApi.respondQuotation(token, q.id, 'REJECTED');
-                          await loadPortal(token);
-                        }}
-                        className="px-2 py-1 rounded bg-red-600/20 text-red-300"
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-            <LifeBuoy className="w-4 h-4 text-indigo-400" /> Support Requests ({tickets.length})
-          </h2>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await customerPortalApi.createTicket(token, ticketForm);
-              setTicketForm({ subject: '', description: '' });
-              await loadPortal(token);
-            }}
-            className="grid grid-cols-1 sm:grid-cols-3 gap-2"
-          >
-            <input
-              required
-              placeholder="Issue Subject"
-              value={ticketForm.subject}
-              onChange={(e) => setTicketForm({ ...ticketForm, subject: e.target.value })}
-              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
-            />
-            <input
-              required
-              placeholder="Description"
-              value={ticketForm.description}
-              onChange={(e) => setTicketForm({ ...ticketForm, description: e.target.value })}
-              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
-            />
-            <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-medium">
-              Submit Support Ticket
-            </button>
-          </form>
-        </div>
-      </div>
-    </div>
-  );
+import React,{useCallback,useEffect,useState} from 'react';
+import {useLocation,useNavigate} from 'react-router-dom';
+import {customerPortalApi as api} from '../../api/tenantApi';
+import {Box,FolderKanban,FileSpreadsheet,LifeBuoy,LogOut,LayoutDashboard,ArrowRight,Clock,RefreshCw,FileText,ChevronLeft} from 'lucide-react';
+const tabs=[['overview','Overview',LayoutDashboard],['projects','Projects',FolderKanban],['quotes','Quotations',FileSpreadsheet],['invoices','Invoices',FileText],['support','Support',LifeBuoy]];
+const pretty=s=>String(s||'').replaceAll('_',' ').toLowerCase().replace(/^./,x=>x.toUpperCase());
+const date=s=>s?new Date(s).toLocaleDateString():'Not specified';
+const input='bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 w-full';
+const primary='bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-lg px-4 py-2 text-sm font-medium';
+const panel='border border-slate-700/70 rounded-xl bg-[#141f32] p-5';
+export default function CustomerPortalPage(){
+ const location=useLocation(),navigate=useNavigate(),activate=location.pathname.endsWith('/activate'),invite=new URLSearchParams(location.search).get('token');
+ const [token,setToken]=useState(()=>localStorage.getItem('customerToken')||''),[email,setEmail]=useState(''),[password,setPassword]=useState('');
+ const [data,setData]=useState(null),[tab,setTab]=useState('overview'),[detail,setDetail]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ const [ticket,setTicket]=useState({subject:'',description:'',projectId:''}),[replies,setReplies]=useState({});
+ const load=useCallback(async t=>{
+  if(!t)return;setError('');
+  try{const [profile,p,q,s,i]=await Promise.all([api.getMe(t),api.listProjects(t),api.listQuotations(t),api.listTickets(t),api.listInvoices(t)]);setData({profile:profile.data.customer,projects:p.data.projects,quotes:q.data.quotations,tickets:s.data.tickets,invoices:i.data.invoices})}
+  catch(e){setData(null);if(e?.code==='UNAUTHORIZED'||e?.response?.status===401){localStorage.removeItem('customerToken');setToken('')}setError(e.message||'Unable to load customer workspace')}
+ },[]);
+ useEffect(()=>{if(token&&!activate)load(token)},[token,activate,load]);
+ const action=async(fn,message,refresh=true)=>{
+  setBusy(true);setError('');setNotice('');
+  try{await fn();setNotice(message);if(refresh)await load(token)}
+  catch(e){setError(e.message||'Request failed. Please retry.')}finally{setBusy(false)}
+ };
+ const login=async e=>{e.preventDefault();await action(async()=>{const r=await api.login(email,password);localStorage.setItem('customerToken',r.data.accessToken);setToken(r.data.accessToken);setPassword('')},'Signed in',false)};
+ const activateAccount=async e=>{e.preventDefault();await action(async()=>{await api.activate(invite,password);setPassword('');navigate('/customer',{replace:true})},'Account activated. Sign in with your email.',false)};
+ const signout=async()=>{try{await api.logout(token)}catch{}localStorage.removeItem('customerToken');setToken('');setData(null);setDetail(null)};
+ const open=async id=>{setBusy(true);setError('');try{const r=await api.getProject(token,id);setDetail(r.data.project);setTab('projects')}catch(e){setError(e.message||'Project unavailable')}finally{setBusy(false)}};
+ if(!token||activate)return <div className="min-h-screen bg-[#0b1323] grid place-items-center p-4"><form onSubmit={activate?activateAccount:login} className="bg-[#141f32] border border-slate-700 rounded-2xl p-7 max-w-md w-full space-y-4"><div className="flex items-center gap-3 text-indigo-300"><Box size={28}/><p className="font-semibold text-slate-100">ProjectHub Client Workspace</p></div><h1 className="text-2xl font-bold text-slate-100">{activate?'Activate your account':'Welcome to your workspace'}</h1>{error&&<p role="alert" className="text-rose-300 text-sm">{error}</p>}{notice&&<p role="status" className="text-emerald-300 text-sm">{notice}</p>}{!activate&&<label className="text-sm text-slate-300 block">Email<input required type="email" className={input} value={email} onChange={e=>setEmail(e.target.value)}/></label>}<label className="text-sm text-slate-300 block">Password<input required minLength={activate?8:1} type="password" className={input} value={password} onChange={e=>setPassword(e.target.value)}/></label><button disabled={busy||(activate&&!invite)} className={primary+' w-full'}>{activate?'Activate account':'Sign in'}</button>{activate&&!invite&&<p className="text-sm text-rose-300">Activation link is missing its token.</p>}</form></div>;
+ const p=data?.projects||[],q=data?.quotes||[],t=data?.tickets||[];
+ return <div className="min-h-screen bg-[#0b1323] text-slate-200 flex flex-col md:flex-row">
+  <aside className="md:w-64 md:sticky md:top-0 md:h-screen shrink-0 border-b md:border-r border-slate-800 p-4 bg-[#111c30]"><div className="flex gap-3 items-center mb-5"><Box className="text-indigo-300" size={25}/><span className="font-bold">ProjectHub Client</span></div><nav className="flex md:flex-col gap-1 flex-wrap">{tabs.map(([id,label,Icon])=><button key={id} onClick={()=>{setTab(id);setDetail(null)}} aria-pressed={tab===id} className={'flex items-center gap-2 text-sm py-2 px-3 rounded-lg text-left '+(tab===id?'bg-indigo-600 text-white':'hover:bg-slate-800 text-slate-300')}><Icon size={17}/>{label}</button>)}</nav><button onClick={signout} className="mt-5 flex items-center gap-2 text-sm text-slate-400"><LogOut size={17}/> Sign out</button></aside>
+  <main className="p-4 md:p-7 min-w-0 flex-1 max-w-[1400px] mx-auto space-y-5">
+  <header className="flex justify-between gap-3 items-center"><div><p className="text-xs text-indigo-300">Client workspace</p><h1 className="text-2xl md:text-3xl font-bold text-white">{data?.profile?.name?'Welcome, '+data.profile.name:'Your projects'}</h1></div><button onClick={()=>load(token)} aria-label="Refresh dashboard" className="p-3 rounded-lg border border-slate-700"><RefreshCw size={17}/></button></header>
+  {error&&<p role="alert" className="border border-rose-500/40 rounded-lg p-3 text-rose-300 text-sm">{error}</p>}
+  {notice&&<p role="status" className="border border-emerald-500/40 rounded-lg p-3 text-emerald-300 text-sm">{notice}</p>}
+  {!data?<p className="text-sm text-slate-400">Loading your authorized workspace…</p>:<>
+   {tab==='overview'&&<><div className="grid sm:grid-cols-3 gap-3">{[['Projects',p.length,FolderKanban],['Quotes awaiting response',q.filter(x=>x.status==='SUBMITTED'&&(!x.validUntil||Date.parse(x.validUntil)>Date.now())).length,FileSpreadsheet],['Open support requests',t.filter(x=>!['CLOSED','RESOLVED'].includes(x.status)).length,LifeBuoy]].map(([title,n,Icon])=><section key={title} className={panel}><Icon size={21} className="text-indigo-300"/><p className="text-xs text-slate-400 mt-2">{title}</p><p className="text-3xl mt-1 font-bold tabular-nums">{n}</p></section>)}</div><section className={panel}><h2 className="text-lg font-semibold mb-3">Project updates</h2>{p.length?p.slice(0,6).map(v=><button key={v.id} onClick={()=>open(v.id)} className="flex gap-3 items-center w-full border-t border-slate-800 py-3 text-left hover:bg-slate-800"><div className="flex-1"><p className="font-medium">{v.name}</p><p className="text-xs text-slate-400">{pretty(v.stage)} · {pretty(v.status)}</p></div><ArrowRight size={16}/></button>):<p className="text-sm text-slate-400">No visible projects yet.</p>}</section></>}
+   {tab==='projects'&&!detail&&<section className="space-y-3"><h2 className="text-lg font-semibold">Your projects</h2><div className="grid lg:grid-cols-2 gap-3">{p.map(v=><button key={v.id} onClick={()=>open(v.id)} className={panel+' text-left hover:border-indigo-500'}><p className="text-xs text-indigo-300">{v.code}</p><h3 className="font-semibold text-lg mt-1">{v.name}</h3><div className="flex justify-between text-sm text-slate-400 mt-3"><span>{pretty(v.stage)} · {pretty(v.status)}</span><span>Target {date(v.targetEndDate)}</span></div></button>)}</div>{!p.length&&<p className="text-slate-400 text-sm">No available projects.</p>}</section>}
+   {tab==='projects'&&detail&&<section className="space-y-4"><button onClick={()=>setDetail(null)} className="flex gap-1 text-indigo-300 text-sm"><ChevronLeft size={17}/>All projects</button><div className={panel}><p className="text-indigo-300 text-xs">{detail.code}</p><h2 className="font-bold text-2xl">{detail.name}</h2><p className="text-slate-300 text-sm mt-2">{pretty(detail.stage)} · {pretty(detail.status)} · Target {date(detail.targetEndDate)}</p></div><div className="grid lg:grid-cols-2 gap-3"><section className={panel}><h3 className="font-semibold flex gap-2"><Clock size={18}/>Stage history</h3>{detail.stageHistory?.length?detail.stageHistory.map(h=><p className="text-sm text-slate-300 mt-3" key={h.id}>{pretty(h.toStage)} · {date(h.changedAt)}</p>):<p className="text-xs text-slate-400 mt-3">No stage transitions recorded.</p>}</section><section className={panel}><h3 className="font-semibold flex gap-2"><FileText size={18}/>Published document and approved design titles</h3>{[...(detail.documents||[]).map(d=>({...d,name:d.title})),...(detail.designs||[])].map(d=><p key={d.id} className="text-sm text-slate-300 mt-3">{d.name} · {pretty(d.status)}</p>)}{!(detail.documents?.length||detail.designs?.length)&&<p className="text-xs text-slate-400 mt-3">Nothing published or approved yet.</p>}</section></div></section>}
+   {tab==='quotes'&&<section className={panel}><h2 className="text-lg font-semibold mb-3">Quotations</h2>{q.map(v=><div key={v.id} className="border-t border-slate-800 py-4"><div className="flex flex-wrap gap-3 justify-between"><div><p className="font-semibold">{v.quotationNo} · {v.title||'Quotation'}</p><p className="text-slate-400 text-sm">{v.currency} {Number(v.total).toLocaleString()} · {pretty(v.status)} · Valid until {date(v.validUntil)}</p></div>{v.status==='SUBMITTED'&&(!v.validUntil||Date.parse(v.validUntil)>Date.now())&&<div className="flex gap-2"><button disabled={busy} onClick={()=>action(()=>api.respondQuotation(token,v.id,'APPROVED'),'Quotation accepted')} className={primary}>Accept</button><button disabled={busy} onClick={()=>action(()=>api.respondQuotation(token,v.id,'REJECTED'),'Quotation rejected')} className="border border-rose-500/40 text-rose-300 px-3 py-2 rounded text-sm">Reject</button></div>}</div></div>)}{!q.length&&<p className="text-sm text-slate-400">No quotations available.</p>}</section>}
+   {tab==='invoices'&&<section className={panel}><h2 className="text-lg font-semibold">Project invoices</h2>{data.invoices.map(v=><div className="border-t border-slate-800 py-4 mt-2" key={v.id}><p className="font-semibold">{v.reference} · {v.title}</p><p className="text-sm text-slate-400">{v.project.name} · {date(v.effectiveAt)}</p><p className="text-sm mt-2">{v.currency} {v.amount} invoiced · {v.currency} {v.received} received · {v.currency} {v.outstanding} outstanding</p></div>)}{!data.invoices.length&&<p className="text-sm text-slate-400 mt-3">No invoices recorded.</p>}</section>}
+   {tab==='support'&&<section className="space-y-4"><form className={panel+' space-y-3'} onSubmit={e=>{e.preventDefault();action(async()=>{await api.createTicket(token,{...ticket,projectId:ticket.projectId||null});setTicket({subject:'',description:'',projectId:''})},'Support request created')}}><h2 className="font-semibold">New support request</h2><label className="text-xs text-slate-400 block">Project<select className={input} value={ticket.projectId} onChange={e=>setTicket({...ticket,projectId:e.target.value})}><option value="">General support</option>{p.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label><label className="text-xs text-slate-400 block">Subject<input required minLength={2} maxLength={160} className={input} value={ticket.subject} onChange={e=>setTicket({...ticket,subject:e.target.value})}/></label><label className="text-xs text-slate-400 block">Description<textarea required minLength={2} maxLength={4000} className={input} rows={3} value={ticket.description} onChange={e=>setTicket({...ticket,description:e.target.value})}/></label><button disabled={busy} className={primary}>Create request</button></form>{t.map(v=><article key={v.id} className={panel}><h3 className="font-semibold">{v.ticketNumber} · {v.subject}</h3><p className="text-xs text-slate-400">{pretty(v.status)}</p><p className="text-sm mt-2 break-words">{v.description}</p>{v.comments?.map(c=><div key={c.id} className="mt-3 border-t border-slate-800 pt-2 text-sm"><p className="text-xs text-slate-400">{c.authorName} · {date(c.createdAt)}</p><p className="break-words">{c.body}</p></div>)}<form className="mt-3 flex gap-2" onSubmit={e=>{e.preventDefault();action(async()=>{await api.replyTicket(token,v.id,replies[v.id]);setReplies({...replies,[v.id]:''})},'Reply sent')}}><input aria-label={'Reply to '+v.ticketNumber} className={input} required maxLength={4000} value={replies[v.id]||''} onChange={e=>setReplies({...replies,[v.id]:e.target.value})}/><button className={primary} disabled={busy}>Reply</button></form></article>)}</section>}
+  </>}
+  </main></div>;
 }

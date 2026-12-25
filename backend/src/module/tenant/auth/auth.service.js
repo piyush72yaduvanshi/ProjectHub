@@ -110,7 +110,7 @@ export async function signupWorkspace(data, context = {}) {
         isSystem: true,
         isActive: true,
       },
-      select: { id: true, name: true, slug: true },
+      select: { id: true, name: true, slug: true, isSystem: true },
     });
 
     const user = await tx.user.create({
@@ -253,7 +253,8 @@ export async function loginTenantUser(emailInput, password, context = {}) {
         select: { id: true, name: true, slug: true, status: true, deletedAt: true },
       },
       memberships: {
-        select: { role: { select: { id: true, name: true, slug: true } } },
+        where: { role: { isActive: true } },
+        select: { companyId:true, role: { select: { id: true, name: true, slug: true, companyId:true, isSystem:true, isActive:true, permissions:{select:{permission:{select:{code:true}}}} } } },
       },
     },
   });
@@ -355,10 +356,12 @@ export async function loginTenantUser(emailInput, password, context = {}) {
   });
 
   const { passwordHash: _ph, memberships = [], ...safeUser } = user;
+  const activeRoles=memberships.filter(m=>m.companyId===user.companyId&&m.role?.companyId===user.companyId&&m.role.isActive).map(m=>m.role);
   return {
     user: {
       ...safeUser,
-      roles: memberships.map((m) => m.role).filter(Boolean),
+      roles: activeRoles.map(({id,name,slug,isSystem})=>({id,name,slug,isSystem})),
+      permissions:[...new Set(activeRoles.flatMap(r=>r.permissions.map(p=>p.permission.code)))],
     },
     accessToken,
     refreshToken,
@@ -466,20 +469,14 @@ export async function refreshTenantSession(refreshTokenInput, context = {}) {
     sessionId: session.id,
   });
 
-  await prisma.$transaction([
-    prisma.session.update({
-      where: { id: session.id },
-      data: {
-        refreshTokenHash: newHash,
-        ipAddress: context.ipAddress || null,
-        userAgent: context.userAgent || null,
-      },
-    }),
-    prisma.userSession.updateMany({
-      where: { id: session.id, userId: session.userId },
-      data: { refreshTokenHash: newHash, lastUsedAt: now },
-    }),
-  ]);
+  if(decoded.userId!==session.userId||decoded.companyId!==session.user.companyId){
+    throw Object.assign(new Error('Invalid refresh context'),{statusCode:401,code:'INVALID_TOKEN'});
+  }
+  await prisma.$transaction(async tx=>{
+    const changed=await tx.session.updateMany({where:{id:session.id,userId:session.userId,refreshTokenHash:incomingHash,revokedAt:null,expiresAt:{gt:now}},data:{refreshTokenHash:newHash,ipAddress:context.ipAddress||null,userAgent:context.userAgent||null}});
+    if(changed.count!==1)throw Object.assign(new Error('Concurrent refresh; use the latest session token'),{statusCode:409,code:'REFRESH_CONFLICT'});
+    await tx.userSession.updateMany({where:{id:session.id,userId:session.userId,revokedAt:null},data:{refreshTokenHash:newHash,lastUsedAt:now}});
+  });
 
   return { accessToken: newAccessToken, refreshToken: newRefreshToken };
 }

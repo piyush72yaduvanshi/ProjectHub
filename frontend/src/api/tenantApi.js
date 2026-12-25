@@ -4,6 +4,9 @@
  */
 
 import api from '../config/api';
+import axios from 'axios';
+const customerApi=axios.create({baseURL:import.meta.env.VITE_API_URL||'http://localhost:5000/api/v1',timeout:15000});
+customerApi.interceptors.response.use(r=>r.data,e=>Promise.reject(e.response?.data||e));
 
 export const tenantAuthService = {
   signup: (payload) => api.post('/auth/signup', payload),
@@ -109,6 +112,7 @@ export const tenantIntakeService = {
     return api.get(`/tenant/intake${q ? `?${q}` : ''}`);
   },
   create: (data) => api.post('/tenant/intake', data),
+  activity: (id,data) => api.post(`/tenant/intake/${id}/activities`,data),
   review: (id, data) => api.patch(`/tenant/intake/${id}/review`, data),
   convert: (id, data = {}) => api.post(`/tenant/intake/${id}/convert`, data),
 };
@@ -231,20 +235,24 @@ export const tenantIntegrationsService = {
 
 export const customerPortalApi = {
   inviteCustomer: (data) => api.post('/customer/invite', data),
-  activate: (token, password) => api.post('/customer/activate', { token, password }),
-  login: (email, password) => api.post('/customer/login', { email, password }),
+  activate: (token, password) => customerApi.post('/customer/activate', { token, password }),
+  login: (email, password) => customerApi.post('/customer/login', { email, password }),
   getMe: (custToken) =>
-    api.get('/customer/me', { headers: { Authorization: `Bearer ${custToken}` } }),
+    customerApi.get('/customer/me', { headers: { Authorization: `Bearer ${custToken}` } }),
+  logout: token => customerApi.post('/customer/logout',{}, {headers:{Authorization:'Bearer '+token}}),
+  getProject: (token,id)=>customerApi.get('/customer/projects/'+id,{headers:{Authorization:'Bearer '+token}}),
+  replyTicket: (token,id,body)=>customerApi.post('/customer/tickets/'+id+'/comments',{body},{headers:{Authorization:'Bearer '+token}}),
+  listInvoices: token=>customerApi.get('/customer/invoices',{headers:{Authorization:'Bearer '+token}}),
   listProjects: (custToken) =>
-    api.get('/customer/projects', { headers: { Authorization: `Bearer ${custToken}` } }),
+    customerApi.get('/customer/projects', { headers: { Authorization: `Bearer ${custToken}` } }),
   listQuotations: (custToken) =>
-    api.get('/customer/quotations', { headers: { Authorization: `Bearer ${custToken}` } }),
+    customerApi.get('/customer/quotations', { headers: { Authorization: `Bearer ${custToken}` } }),
   respondQuotation: (custToken, id, decision) =>
-    api.post(`/customer/quotations/${id}/respond`, { decision }, { headers: { Authorization: `Bearer ${custToken}` } }),
+    customerApi.post(`/customer/quotations/${id}/respond`, { decision }, { headers: { Authorization: `Bearer ${custToken}` } }),
   listTickets: (custToken) =>
-    api.get('/customer/tickets', { headers: { Authorization: `Bearer ${custToken}` } }),
+    customerApi.get('/customer/tickets', { headers: { Authorization: `Bearer ${custToken}` } }),
   createTicket: (custToken, data) =>
-    api.post('/customer/tickets', data, { headers: { Authorization: `Bearer ${custToken}` } }),
+    customerApi.post('/customer/tickets', data, { headers: { Authorization: `Bearer ${custToken}` } }),
 };
 
 export const tenantAnalyticsService = {
@@ -267,7 +275,10 @@ export const tenantCopilotService = {
   history: (projectId) => api.get('/tenant/ai/projects/'+projectId+'/history'),
 };
 
+export const tenantFinanceService={list:(params={})=>api.get('/tenant/finance/',{params}),record:body=>api.post('/tenant/finance/',body)};
 export const tenantWorkspaceService = {
+  summary: () => api.get("/tenant/workspaces/role-summary"),
+  askRole: question => api.post("/tenant/workspaces/role-assistant",{question}),
   list: (params={}) => api.get("/tenant/workspaces/", {params}),
   get: id => api.get('/tenant/workspaces/'+id),
   createTask: (id,data) => api.post('/tenant/workspaces/'+id+'/tasks',data),

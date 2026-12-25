@@ -87,3 +87,6 @@ Run only on an authorized isolated staging environment using synthetic multiple 
 
 ### Scale acceptance implementation update
 The next acceptance slice adds a CI-only real-auth browser test (board, sprint lifecycle, stale updates, local RAG citations, read-only roles and cross-tenant deny) and 10-VU mixed API smoke. The staging harness in [scripts/load/README.md](../scripts/load/README.md) now includes global distributed VU identity, private fresh per-session fixtures, token rotation, scoped reads/writes, isolation checks, WebSocket connection profile, and a k6 Operator template. The 100,000-user target remains unmeasured until dedicated staging is authorized and actual evidence produced.
+
+## v1.4 role portal increment
+See [role portal acceptance and outstanding scope](ROLE_PORTAL_ACCEPTANCE.md). No 100k live capacity claim.

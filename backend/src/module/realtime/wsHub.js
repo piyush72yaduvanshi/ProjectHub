@@ -44,7 +44,7 @@ async function authenticateWsToken(token) {
   if (!token) return null;
   try {
     const decoded = jwt.verify(token, env.JWT_SECRET);
-    if (!decoded?.userId || !decoded?.companyId || decoded?.scope === 'PLATFORM') {
+    if (!decoded?.userId || !decoded?.companyId || decoded.type !== 'tenant' || !decoded.sessionId || decoded?.scope === 'PLATFORM') {
       return null;
     }
 
