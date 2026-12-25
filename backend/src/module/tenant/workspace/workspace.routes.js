@@ -2,7 +2,7 @@ import { prisma } from '../../../config/prisma.js';
 import { createTenantAuditLog } from '../shared/tenant.helpers.js';
 import { successResponse,errorResponse } from '../../../utils/response.js';
 import { getWorkspaceAccess,publicCapabilities,isUuid } from './access.js';
-import { boardMetrics,canTransition,createTaskInput,updateTaskInput,sprintInput,sprintStatusInput } from './board.js';
+import { boardMetrics,canTransition,createTaskInput,updateTaskInput,sprintInput,sprintStatusInput,serializableTransaction } from './board.js';
 const selectTask={id:true,title:true,description:true,status:true,priority:true,sprintId:true,storyPoints:true,assignedToId:true,dueDate:true,completedAt:true,updatedAt:true,assignedTo:{select:{id:true,name:true,companyId:true}}};
 const deny=(reply,status,code,message)=>reply.code(status).send(errorResponse(code,message));
 const problem=(status,message)=>Object.assign(new Error(message),{statusCode:status});
@@ -35,7 +35,7 @@ export function createWorkspaceRoutes({db=prisma,access=getWorkspaceAccess}={}){
       return deny(reply,500,'WORKSPACE_ERROR','Workspace operation failed');
     }
   };
-  const tx=fn=>db.$transaction(fn,{isolationLevel:'Serializable'});
+  const tx=fn=>serializableTransaction(db,fn);
   fastify.get('/',guard,async(req,reply)=>{
     const user=req.user, companyId=user?.companyId;
     if(!companyId||user.scope==='PLATFORM')return deny(reply,403,'FORBIDDEN','Tenant user required');
