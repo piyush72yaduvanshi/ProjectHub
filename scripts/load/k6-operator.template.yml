@@ -1,0 +1,48 @@
+# TEMPLATE ONLY. Do not apply until dedicated staging and generator cluster are approved.
+# Requires installed k6 Operator, private read-only fixture PVC on all runner nodes,
+# and ConfigMap projecthub-load-script created from workspace-read.k6.js.
+apiVersion: k6.io/v1alpha1
+kind: TestRun
+metadata:
+  name: projecthub-staged-workspace
+  namespace: projecthub-load
+spec:
+  parallelism: 20
+  separate: true
+  script:
+    configMap:
+      name: projecthub-load-script
+      file: workspace-read.k6.js
+  runner:
+    env:
+      - name: BASE_URL
+        value: "https://REPLACE_WITH_AUTHORIZED_STAGING_HOST"
+      - name: FIXTURE_FILE
+        value: /fixtures/accounts.json
+      - name: PROFILE
+        value: distributed
+      - name: PROJECTHUB_LOAD_ACK
+        value: AUTHORIZED_STAGING_ONLY
+      - name: PROJECTHUB_DISTRIBUTED_ACK
+        value: CAPACITY_AND_STAGING_APPROVED
+      - name: VUS
+        value: "1000"  # Calibrate 1k before 10k/25k/50k/100k. Never start at 100k.
+      - name: HOLD
+        value: "30m"
+      - name: ENABLE_WRITES
+        value: "true"
+    volumeMounts:
+      - name: private-fixtures
+        mountPath: /fixtures
+        readOnly: true
+    volumes:
+      - name: private-fixtures
+        persistentVolumeClaim:
+          claimName: projecthub-private-load-fixtures
+    resources:
+      requests:
+        cpu: "2"
+        memory: 4Gi
+      limits:
+        cpu: "4"
+        memory: 8Gi

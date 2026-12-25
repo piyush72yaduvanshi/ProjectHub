@@ -7,3 +7,8 @@ coverage/
 !.env.production.example
 *.log
 .DS_Store
+# Private synthetic load test credentials and generated fixtures
+*load-fixture*.json
+*acceptance-fixture*.json
+projecthub-ci-browser.json
+projecthub-ci-load.json

@@ -84,3 +84,6 @@ Define concurrency precisely: 100,000 authenticated active sessions is not 100,0
 | Burst and failure | Gradual realistic bursts, dependent service loss | Bounded errors, backpressure, no data loss, graceful recovery |
  
 Run only on an authorized isolated staging environment using synthetic multiple tenants/users/roles. The included staging read scenario is a starting point, not a full load suite. AI provider quotas and cost must be tested separately, not by sending 100k simultaneous external requests. No capacity certification until measured results meet the gates.
+
+### Scale acceptance implementation update
+The next acceptance slice adds a CI-only real-auth browser test (board, sprint lifecycle, stale updates, local RAG citations, read-only roles and cross-tenant deny) and 10-VU mixed API smoke. The staging harness in [scripts/load/README.md](../scripts/load/README.md) now includes global distributed VU identity, private fresh per-session fixtures, token rotation, scoped reads/writes, isolation checks, WebSocket connection profile, and a k6 Operator template. The 100,000-user target remains unmeasured until dedicated staging is authorized and actual evidence produced.

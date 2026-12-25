@@ -4,12 +4,13 @@
  */
 
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Mail, Lock, ArrowRight, AlertCircle, Eye, EyeOff, Box } from 'lucide-react';
 
 export default function TenantLoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login } = useAuth();
   const [formData, setFormData] = useState({
     email: '',
@@ -40,7 +41,9 @@ export default function TenantLoginPage() {
     try {
       const result = await login(formData.email.trim(), formData.password);
       if (result.success) {
-        navigate('/workspace/users');
+        const requested = location.state?.from?.pathname;
+        // Only restore internal workspace routes; never redirect to an arbitrary URL.
+        navigate(typeof requested === 'string' && requested.startsWith('/workspace/') ? requested : '/workspace/my-work', { replace: true });
       } else {
         setError(result.error || 'Invalid email or password');
       }
