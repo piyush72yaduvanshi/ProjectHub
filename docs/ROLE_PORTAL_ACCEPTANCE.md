@@ -26,3 +26,6 @@ This increment keeps existing application modules and adds the following functio
 ## Acceptance and scale
 Run backend workspace suite and frontend build, then required CI browser and isolated k6 smoke. Browser fixtures exercise real database tenant boundaries, role and project retrieval, customer tokens, follow-ups, ledger constraints and replay. Do not infer full feature coverage or 100,000 concurrent-user capacity from smoke results.
 For future distributed load testing use scripts/load/README.md and k6 operator template on authorized staging only. Require real tenant- and role-mixed journeys, p95/p99, resource saturation and error thresholds, soak and recovery tests; retain independent evidence.
+
+## Fresh database migration parity
+Acceptance CI exposed 17 previously declared Prisma models without migration tables (customer, support, chat, calendar, webhooks, automation, platform settings, background jobs). The additive reconciliation migration creates missing tables, enums and indexes without resetting existing databases. Existing environments with partial or manually changed schemas require reviewed migration and backup before deployment.
