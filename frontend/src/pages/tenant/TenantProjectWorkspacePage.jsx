@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import TenantLayout from '../../components/tenant/TenantLayout';
 import ProjectCopilot from '../../components/tenant/ProjectCopilot';
 import {
@@ -120,6 +120,7 @@ export default function TenantProjectWorkspacePage() {
                   <strong>{metrics.progressPercent || 0}%</strong>
                 </p>
               </div>
+              <Link to={`/workspace/projects/${id}/agile`} className="px-4 py-2 rounded-lg border border-indigo-400/40 text-indigo-200 text-sm">Agile board & AI chat</Link>
               {nextStage && (
                 <button
                   onClick={handleAdvanceStage}

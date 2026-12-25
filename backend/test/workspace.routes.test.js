@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Fastify from 'fastify';
+process.env.DATABASE_URL||='postgresql://fake:fake@localhost:5432/fake';
+process.env.JWT_SECRET||='test-only-key-1234567890';
+const {createRagRoutes,collectEvidence}=await import('../src/module/tenant/ai/rag.routes.js');
+const {createWorkspaceRoutes}=await import('../src/module/tenant/workspace/workspace.routes.js');
+const {publishVerifiedDocument}=await import('../src/module/tenant/projects/lifecycle.service.js');
+const {redis}=await import('../src/config/redis.js');redis.disconnect();
+const id='11111111-1111-4111-8111-111111111111',companyId='22222222-2222-4222-8222-222222222222',uid='33333333-3333-4333-8333-333333333333';
+const a={project:{id,companyId,ownerId:uid,name:'Demo',stage:'EXECUTION',status:'ACTIVE',code:'PH-1'},scope:'assigned',canReadTasks:true,canManageTasks:false,canReadDocs:false,canReadQa:false,canUseExternal:false,taskWhere:{companyId,projectId:id,assignedToId:uid,deletedAt:null}};
+const auth={authorization:'Bearer test'};
+const base='/api/v1/tenant/workspaces/'+id;
+function mock(){
+ const track={reads:0,logs:[],updates:[],quota:0};
+ const db={task:{findMany:async({where})=>{assert.equal(where.companyId,companyId);assert.equal(where.projectId,id);assert.equal(where.assignedToId,uid);track.reads++;return [{id,title:'Login task',description:'Validate auth',status:'BLOCKED'}]}},projectSprint:{findMany:async()=>{throw Error('sprint read forbidden')}},defect:{findMany:async()=>{throw Error('defect read forbidden')}},projectDocument:{findMany:async()=>{throw Error('document read forbidden')}},aIRequest:{create:async({data})=>{track.logs.push(data);return{id:'req'}},update:async x=>track.updates.push(x.data)}};
+ const app=Fastify();app.decorate('authenticate',async(req,reply)=>{if(req.headers.authorization!=='Bearer test')return reply.code(401).send({});req.user={id:uid,companyId}});
+ const access=async(_db,_u,projectId)=>projectId===id?a:null;
+ app.register(createWorkspaceRoutes({db,access}),{prefix:'/api/v1/tenant/workspaces'});
+ app.register(createRagRoutes({db,access,quota:async()=>{track.quota++}}),{prefix:'/api/v1/tenant/workspaces'});
+ return {app,track};
+}
+test('board and RAG routes reject anonymous and inaccessible project',async()=>{const f=mock();try{assert.equal((await f.app.inject({url:base})).statusCode,401);assert.equal((await f.app.inject({url:base.replace(id,uid),headers:auth})).statusCode,404);assert.equal((await f.app.inject({method:'POST',url:base.replace(id,uid)+'/assistant',headers:auth,payload:{question:'Login status'}})).statusCode,404);assert.equal(f.track.reads,0)}finally{await f.app.close()}});
+test('assigned worker reads board only and mutations denied',async()=>{const f=mock();try{const r=await f.app.inject({url:base,headers:auth});assert.equal(r.statusCode,200);assert.equal(r.json().data.tasks.length,1);assert.deepEqual(r.json().data.sprints,[]);const p=await f.app.inject({method:'POST',url:base+'/tasks',headers:auth,payload:{title:'No'}});assert.equal(p.statusCode,403)}finally{await f.app.close()}});
+test('RAG scope is enforced before retrieval; only metadata persisted',async()=>{const f=mock();try{const r=await f.app.inject({method:'POST',url:base+'/assistant',headers:auth,payload:{question:'Login task'}});assert.equal(r.statusCode,200);assert.equal(r.json().data.grounded,true);assert.equal(f.track.logs[0].action,'rag_chat');assert.equal(f.track.logs[0].inputData,undefined);assert.equal(f.track.updates[0].outputData,undefined);assert.equal(f.track.quota,1)}finally{await f.app.close()}});
+test('strict body and external provider authorization',async()=>{const f=mock();try{assert.equal((await f.app.inject({method:'POST',url:base+'/assistant',headers:auth,payload:{question:'Login task',companyId}})).statusCode,400);assert.equal((await f.app.inject({method:'POST',url:base+'/assistant',headers:auth,payload:{question:'Login task',useExternal:true}})).statusCode,403);assert.equal(f.track.quota,0)}finally{await f.app.close()}});
+test('publication selects only verified current version, scoped and atomically pinned',async()=>{const calls=[];const tx={projectDocument:{findFirst:async()=>({id:'doc',currentVersionNumber:2}),updateMany:async x=>{calls.push(x);return {count:1}}},documentVersion:{findFirst:async({where})=>{assert.equal(where.versionNumber,2);assert.deepEqual(where.status.in,['VERIFIED','PUBLISHED']);return{id:'ver'}},updateMany:async x=>{calls.push(x);return{count:1}}}};assert.equal(await publishVerifiedDocument(tx,a.project,uid,new Date()),'ver');assert.equal(calls[0].data.publishedVersionId,'ver');assert.equal(calls[1].data.status,'PUBLISHED');tx.documentVersion.findFirst=async()=>null;await assert.rejects(()=>publishVerifiedDocument(tx,a.project,uid,new Date()),/not verified/)});
+test('published document retrieval checks pointer, company, document and published version',async()=>{const db={task:{findMany:async()=>[]},defect:{findMany:async()=>[]},projectDocument:{findMany:async({where})=>{assert.deepEqual(where.status.in,['PUBLISHED','LOCKED']);return[{id:'doc',title:'Spec',publishedVersionId:'pub'}]}},documentVersion:{findMany:async({where})=>{assert.equal(where.companyId,companyId);assert.equal(where.document.projectId,id);assert.equal(where.status,'PUBLISHED');return[{id:'pub',documentId:'doc',versionNumber:1,compiledContent:{content:'Authorized scope'}},{id:'draft',documentId:'doc',versionNumber:2,compiledContent:{content:'Unpublished secret'}}]}}};const {records}=await collectEvidence(db,{...a,canReadDocs:true});assert.match(JSON.stringify(records),/Authorized scope/);assert.doesNotMatch(JSON.stringify(records),/Unpublished secret/)});

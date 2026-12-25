@@ -216,6 +216,19 @@ export async function validateStageGate(project, toStage, metadata = {}, db = pr
   return { direction: 'FORWARD', metadata };
 }
 
+/** Publish exactly the currently verified version, in the lifecycle transaction. */
+export async function publishVerifiedDocument(tx,project,actorUserId,now){
+  const doc=await tx.projectDocument.findFirst({where:{companyId:project.companyId,projectId:project.id,deletedAt:null,status:{in:['VERIFIED','PUBLISHED','LOCKED']}},select:{id:true,currentVersionNumber:true}});
+  if(!doc)throw makeErr('Verified current document required before publication',409,'DOCUMENT_APPROVAL_REQUIRED');
+  const version=await tx.documentVersion.findFirst({where:{companyId:project.companyId,documentId:doc.id,versionNumber:doc.currentVersionNumber,status:{in:['VERIFIED','PUBLISHED']},verifiedAt:{not:null}},select:{id:true}});
+  if(!version)throw makeErr('Current document version is not verified',409,'DOCUMENT_APPROVAL_REQUIRED');
+  const changed=await tx.projectDocument.updateMany({where:{id:doc.id,companyId:project.companyId,projectId:project.id,currentVersionNumber:doc.currentVersionNumber,status:{in:['VERIFIED','PUBLISHED','LOCKED']}},data:{status:'PUBLISHED',publishedVersionId:version.id,publishedAt:now,publishedById:actorUserId}});
+  if(changed.count!==1)throw makeErr('Document changed. Refresh and retry.',409,'CONCURRENCY_CONFLICT');
+  const published=await tx.documentVersion.updateMany({where:{id:version.id,companyId:project.companyId,documentId:doc.id,status:{in:['VERIFIED','PUBLISHED']},verifiedAt:{not:null}},data:{status:'PUBLISHED',publishedAt:now}});
+  if(published.count!==1)throw makeErr('Document version changed. Refresh and retry.',409,'CONCURRENCY_CONFLICT');
+  return version.id;
+}
+
 /**
  * Atomically transition a project to `toStage`, recording immutable ProjectStageHistory,
  * ProjectEvent, AuditLog, and member Notifications.
@@ -243,6 +256,7 @@ export async function transitionProjectStage({
     await validateStageGate(project, toStage, metadata, tx);
 
     const now = new Date();
+    if(toStage === 'PUBLISHED') await publishVerifiedDocument(tx,project,actorUserId,now);
     const updatedCount = await tx.project.updateMany({
       where: { id: project.id, companyId, stage: project.stage },
       data: {

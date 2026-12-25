@@ -44,6 +44,9 @@ jobs:
       - run: npx prisma migrate status
       - run: node --test tests/*.test.js
       - run: npm run test:copilot
+      - run: npm run test:workspace
+        env:
+          PROJECTHUB_DB_TEST: "true"
 
   frontend:
     runs-on: ubuntu-latest

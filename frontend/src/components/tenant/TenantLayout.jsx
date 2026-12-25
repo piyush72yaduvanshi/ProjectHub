@@ -108,6 +108,7 @@ export default function TenantLayout({ children }) {
   };
 
   const navItems = [
+    { name: 'My Role Workspace', path: '/workspace/my-work', icon: FolderKanban },
     { name: 'Project Dashboard', path: '/workspace/dashboard', icon: LayoutDashboard },
     { name: 'Analytics', path: '/workspace/analytics', icon: BarChart3 },
     { name: 'Projects', path: '/workspace/projects', icon: FolderKanban },

@@ -23,6 +23,8 @@ const TenantBillingPage = lazy(() => import('./pages/tenant/TenantBillingPage.js
 const TenantProjectDashboardPage = lazy(() => import('./pages/tenant/TenantProjectDashboardPage.jsx'));
 const TenantAnalyticsPage = lazy(() => import('./pages/tenant/TenantAnalyticsPage.jsx'));
 const TenantProjectsPage = lazy(() => import('./pages/tenant/TenantProjectsPage.jsx'));
+const TenantRoleWorkPage = lazy(() => import('./pages/tenant/TenantRoleWorkPage.jsx'));
+const TenantAgileWorkspacePage = lazy(() => import('./pages/tenant/TenantAgileWorkspacePage.jsx'));
 const TenantProjectWorkspacePage = lazy(() => import('./pages/tenant/TenantProjectWorkspacePage.jsx'));
 const TenantIntakePage = lazy(() => import('./pages/tenant/TenantIntakePage.jsx'));
 const TenantQuotationsPage = lazy(() => import('./pages/tenant/TenantQuotationsPage.jsx'));
@@ -80,7 +82,9 @@ export default function AppRoutes() {
         <Route path="/workspace/billing" element={<ProtectedRoute><TenantBillingPage /></ProtectedRoute>} />
         <Route path="/workspace/dashboard" element={<ProtectedRoute><TenantProjectDashboardPage /></ProtectedRoute>} />
         <Route path="/workspace/analytics" element={<ProtectedRoute><TenantAnalyticsPage /></ProtectedRoute>} />
+        <Route path="/workspace/my-work" element={<ProtectedRoute><TenantRoleWorkPage /></ProtectedRoute>} />
         <Route path="/workspace/projects" element={<ProtectedRoute><TenantProjectsPage /></ProtectedRoute>} />
+        <Route path="/workspace/projects/:id/agile" element={<ProtectedRoute><TenantAgileWorkspacePage /></ProtectedRoute>} />
         <Route path="/workspace/projects/:id" element={<ProtectedRoute><TenantProjectWorkspacePage /></ProtectedRoute>} />
         <Route path="/workspace/intake" element={<ProtectedRoute><TenantIntakePage /></ProtectedRoute>} />
         <Route path="/workspace/quotations" element={<ProtectedRoute><TenantQuotationsPage /></ProtectedRoute>} />

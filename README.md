@@ -67,3 +67,8 @@ npm run dev -- --port 5174
 Create/sign in to a tenant, open a project as its owner or tenant admin, choose **AI Copilot**, generate a draft, and explicitly transfer it to the study/document editor or copy it. Set PROJECTHUB_AI_EXTERNAL=true and provide a server-side OPENAI_API_KEY only after permission to send project data externally. Local rules run without keys.
 
 Read [AI upgrade audit and roadmap](AI_UPGRADE_PLAN.md) and [Copilot API contract](backend/docs/AI_COPILOT_IMPLEMENTATION.md). This is a validated upgrade candidate with focused tests, not a production-readiness certification; real infrastructure and complete regression/UAT are still required.
+
+### Agile Workspace & project knowledge assistant (v1.2)
+Open **My Role Workspace** or **Projects → Agile & AI** to access the permission-scoped Kanban, sprint planner, and read-only project assistant. Apply the additive sprint migration with `npx prisma migrate deploy` and regenerate Prisma before serving the new API. Local lexical evidence retrieval works without provider credentials. For optional model synthesis configure `PROJECTHUB_AI_EXTERNAL=true`, `PROJECTHUB_RAG_EXTERNAL=true`, `OPENAI_API_KEY` and `PROJECTHUB_AI_MODEL` server-side; only a tenant admin or project owner may explicitly opt in. Never commit credentials.
+
+See [workspace implementation and security notes](backend/docs/WORKSPACE_V12.md) and [reference-design coverage / 100k concurrent user roadmap](docs/PRODUCT_COVERAGE_AND_SCALE.md). Capacity is an **unverified design target**, not a benchmark result.
