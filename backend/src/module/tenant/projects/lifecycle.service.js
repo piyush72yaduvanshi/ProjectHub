@@ -3,6 +3,8 @@
  * Enforces: INTAKE -> QUOTATION -> STUDY -> DOCUMENTATION -> DESIGN -> VERIFICATION -> PUBLISHED -> EXECUTION -> QA -> DELIVERED
  */
 
+import {assertReleaseReady} from '../workspace/delivery.js';
+import {getWorkspaceAccess} from '../workspace/access.js';
 import { prisma } from '../../../config/prisma.js';
 import { createTenantAuditLog, createTenantNotification } from '../shared/tenant.helpers.js';
 
@@ -190,27 +192,12 @@ export async function validateStageGate(project, toStage, metadata = {}, db = pr
       );
     }
   } else if (toStage === 'DELIVERED') {
-    const qaSignoff = await db.qASignoff.findFirst({
-      where: { companyId: project.companyId, projectId: project.id, status: 'APPROVED' },
-      select: { id: true },
-    });
-    if (!qaSignoff) {
-      throw makeErr('Approved QA Signoff is required before DELIVERY', 400, 'QA_SIGNOFF_REQUIRED');
-    }
-    const openDefects = await db.defect.count({
-      where: {
-        companyId: project.companyId,
-        projectId: project.id,
-        status: { notIn: ['VERIFIED', 'CLOSED'] },
-      },
-    });
-    if (openDefects > 0) {
-      throw makeErr(
-        `Cannot deliver project while ${openDefects} defect(s) remain unverified/open`,
-        400,
-        'OPEN_DEFECTS_BLOCK_DELIVERY'
-      );
-    }
+    const scope={companyId:project.companyId,projectId:project.id};
+    const release=await db.deliveryRelease.findFirst({where:{...scope,status:'RELEASED'},orderBy:[{releasedAt:'desc'},{id:'desc'}]});
+    if(!release)throw makeErr('Record an approved release before closing the project',409,'RELEASE_REQUIRED');
+    await assertReleaseReady(db,scope,release);
+    if(await db.task.count({where:{...scope,deletedAt:null,status:{notIn:['COMPLETED','CANCELLED']}}}))throw makeErr('Complete outstanding project work before final closure',409,'UNFINISHED_WORK');
+
   }
 
   return { direction: 'FORWARD', metadata };
@@ -253,6 +240,7 @@ export async function transitionProjectStage({
       throw makeErr(`Cannot transition an ${project.status} project`, 409, 'PROJECT_INACTIVE');
     }
 
+    if(toStage==='DELIVERED'){const access=await getWorkspaceAccess(tx,{id:actorUserId,companyId},projectId);if(!access?.canManageDelivery)throw makeErr('Project delivery permission and edit scope required',403,'FORBIDDEN');}
     await validateStageGate(project, toStage, metadata, tx);
 
     const now = new Date();
@@ -335,5 +323,5 @@ export async function transitionProjectStage({
     }
 
     return { project: updatedProject, history };
-  });
+  }, {isolationLevel:'Serializable'});
 }

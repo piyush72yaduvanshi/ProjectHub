@@ -6,6 +6,7 @@ import { createTenantAuditLog } from '../shared/tenant.helpers.js';
 import { successResponse,errorResponse } from '../../../utils/response.js';
 import { loadPortalPolicy,portalProjectWhere,portalSummary,portalEvidence } from './portal.js';
 import { getWorkspaceAccess,publicCapabilities,isUuid } from './access.js';
+import {assertTaskDependencyTransition} from './delivery.js';
 import { boardMetrics,canTransition,createTaskInput,updateTaskInput,sprintInput,sprintStatusInput,serializableTransaction } from './board.js';
 const selectTask={id:true,title:true,description:true,status:true,priority:true,sprintId:true,storyPoints:true,estimatedMinutes:true,actualMinutes:true,assignedToId:true,dueDate:true,completedAt:true,updatedAt:true,assignedTo:{select:{id:true,name:true,companyId:true}}};
 const deny=(reply,status,code,message)=>reply.code(status).send(errorResponse(code,message));
@@ -117,6 +118,7 @@ export function createWorkspaceRoutes({db=prisma,access=getWorkspaceAccess}={}){
       if(!old)throw problem(404,'Task unavailable');
       if(old.updatedAt.getTime()!==expectedUpdatedAt.getTime())throw problem(409,'Task changed. Refresh and retry.');
       if(change.status&&!canTransition(old.status,change.status))throw problem(409,'Invalid status transition');
+      await assertTaskDependencyTransition(t,scope(a),old.id,old.status,change.status);
       if(old.sprintId)await openSprint(t,a,old.sprintId);
       if(change.sprintId)await openSprint(t,a,change.sprintId);
       if(change.assignedToId)await assignee(t,a,change.assignedToId);

@@ -1500,7 +1500,10 @@ model Project {
   aiRequests      AIRequest[]
 
   ledgerEntries ProjectLedgerEntry[]
+  deliveryEpics DeliveryEpic[]
+  deliveryReleases DeliveryRelease[]
 
+  @@unique([companyId, id], map: "projects_tenant_identity_key")
   @@unique([companyId, code])
   @@index([companyId, id])
   @@index([companyId])
@@ -2145,6 +2148,8 @@ model DesignVersion {
   file      FileAsset? @relation(fields: [fileId], references: [id], onDelete: SetNull)
   createdBy User @relation("DesignVersionCreator", fields: [createdById], references: [id])
 
+  deliveryReviews DeliveryReview[]
+  @@unique([companyId, id], map: "design_versions_tenant_identity_key")
   @@unique([designId, versionNumber])
   @@index([companyId])
   @@index([designId])
@@ -2310,7 +2315,13 @@ model Task {
   comments          TaskComment[]
   history           TaskHistory[]
   attachments       TaskAttachment[]
+  deliveryEpicTask DeliveryEpicTask?
+  deliveryReleaseTasks DeliveryReleaseTask[]
+  deliveryPrerequisites DeliveryDependency[] @relation("DependentTask")
+  deliveryDependents DeliveryDependency[] @relation("PrerequisiteTask")
+  deliveryReviews DeliveryReview[]
 
+  @@unique([companyId, projectId, id], map: "tasks_tenant_project_identity_key")
   @@index([companyId])
   @@index([projectId])
   @@index([sectionId])
@@ -2765,6 +2776,9 @@ model TestRun {
   project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   createdBy   User     @relation("TestRunCreator", fields: [createdById], references: [id])
   executions  TestExecution[]
+  deliveryReleases DeliveryRelease[]
+  qaSignoffs QASignoff[]
+  @@unique([companyId, projectId, id], map: "test_runs_tenant_project_identity_key")
   @@index([companyId])
   @@index([projectId, status])
   @@map("test_runs")
@@ -2864,6 +2878,7 @@ model QASignoff {
   projectId      String          @db.Uuid
   requestedById  String          @db.Uuid
   reviewedById   String?         @db.Uuid
+  testRunId      String?         @db.Uuid
   status         QASignoffStatus @default(PENDING)
   comments       String?
   signedAt       DateTime?
@@ -2872,6 +2887,8 @@ model QASignoff {
   project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   requestedBy    User     @relation("QASignoffRequester", fields: [requestedById], references: [id])
   reviewedBy     User?    @relation("QASignoffReviewer", fields: [reviewedById], references: [id])
+  testRun TestRun? @relation(fields: [companyId, projectId, testRunId], references: [companyId, projectId, id], onDelete: Restrict)
+  @@index([companyId, projectId, testRunId])
   @@index([companyId])
   @@index([projectId])
   @@index([requestedById])
@@ -3931,4 +3948,121 @@ model ProjectLedgerEntry {
   @@index([companyId,invoiceId])
   @@index([companyId,clientId,kind])
   @@map("project_ledger_entries")
+}
+
+
+// Project-scoped delivery planning. Composite references enforce tenant/project
+// consistency for all task links, independently of HTTP access checks.
+enum DeliveryReleaseStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  RELEASED
+}
+enum DeliveryReviewKind {
+  CODE
+  DESIGN
+}
+enum DeliveryReviewStatus {
+  PENDING
+  CHANGES_REQUESTED
+  APPROVED
+}
+model DeliveryEpic {
+  id          String @id @default(uuid()) @db.Uuid
+  companyId   String @db.Uuid
+  projectId   String @db.Uuid
+  name        String @db.VarChar(120)
+  goal        String? @db.VarChar(2000)
+  dueDate     DateTime?
+  createdById String @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  project     Project @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Cascade)
+  tasks       DeliveryEpicTask[]
+  @@unique([companyId, projectId, id], map: "delivery_epics_identity_key")
+  @@unique([companyId, projectId, name])
+  @@index([companyId, projectId, createdAt, id])
+  @@map("delivery_epics")
+}
+model DeliveryEpicTask {
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  epicId    String @db.Uuid
+  taskId    String @db.Uuid
+  createdAt DateTime @default(now())
+  epic DeliveryEpic @relation(fields: [companyId, projectId, epicId], references: [companyId, projectId, id], onDelete: Cascade)
+  task Task @relation(fields: [companyId, projectId, taskId], references: [companyId, projectId, id], onDelete: Cascade)
+  @@id([companyId, projectId, taskId])
+  @@index([companyId, projectId, epicId])
+  @@map("delivery_epic_tasks")
+}
+model DeliveryDependency {
+  companyId      String @db.Uuid
+  projectId      String @db.Uuid
+  dependentId    String @db.Uuid
+  prerequisiteId String @db.Uuid
+  createdById    String @db.Uuid
+  createdAt      DateTime @default(now())
+  dependent      Task @relation("DependentTask", fields: [companyId, projectId, dependentId], references: [companyId, projectId, id], onDelete: Cascade)
+  prerequisite   Task @relation("PrerequisiteTask", fields: [companyId, projectId, prerequisiteId], references: [companyId, projectId, id], onDelete: Cascade)
+  @@id([companyId, projectId, dependentId, prerequisiteId], map: "delivery_dependencies_pkey")
+  @@index([companyId, projectId, prerequisiteId])
+  @@map("delivery_dependencies")
+}
+model DeliveryReview {
+  id              String @id @default(uuid()) @db.Uuid
+  companyId       String @db.Uuid
+  projectId       String @db.Uuid
+  taskId          String @db.Uuid
+  kind            DeliveryReviewKind
+  title           String @db.VarChar(160)
+  pullRequestUrl  String? @db.VarChar(400)
+  designVersionId String? @db.Uuid
+  status          DeliveryReviewStatus @default(PENDING)
+  submittedById   String @db.Uuid
+  reviewedById    String? @db.Uuid
+  reviewNote      String? @db.VarChar(2000)
+  reviewedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  task            Task @relation(fields: [companyId, projectId, taskId], references: [companyId, projectId, id], onDelete: Cascade)
+  designVersion   DesignVersion? @relation(fields: [companyId, designVersionId], references: [companyId, id], onDelete: Restrict)
+  @@index([companyId, projectId, createdAt, id])
+  @@index([companyId, projectId, taskId, status])
+  @@map("delivery_reviews")
+}
+model DeliveryRelease {
+  id            String @id @default(uuid()) @db.Uuid
+  companyId     String @db.Uuid
+  projectId     String @db.Uuid
+  version       String @db.VarChar(80)
+  summary       String? @db.VarChar(2000)
+  targetDate    DateTime?
+  status        DeliveryReleaseStatus @default(DRAFT)
+  qaRunId       String? @db.Uuid
+  createdById   String @db.Uuid
+  approvedById  String? @db.Uuid
+  approvedAt    DateTime?
+  releasedAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  project       Project @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Cascade)
+  qaRun         TestRun? @relation(fields: [companyId, projectId, qaRunId], references: [companyId, projectId, id], onDelete: Restrict)
+  tasks         DeliveryReleaseTask[]
+  @@unique([companyId, projectId, id], map: "delivery_releases_identity_key")
+  @@unique([companyId, projectId, version])
+  @@index([companyId, projectId, createdAt, id])
+  @@map("delivery_releases")
+}
+model DeliveryReleaseTask {
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  releaseId String @db.Uuid
+  taskId    String @db.Uuid
+  release DeliveryRelease @relation(fields: [companyId, projectId, releaseId], references: [companyId, projectId, id], onDelete: Cascade)
+  task Task @relation(fields: [companyId, projectId, taskId], references: [companyId, projectId, id], onDelete: Restrict)
+  @@id([companyId, projectId, releaseId, taskId])
+  @@index([companyId, projectId, taskId])
+  @@map("delivery_release_tasks")
 }

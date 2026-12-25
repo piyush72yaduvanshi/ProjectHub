@@ -29,6 +29,7 @@ import {
 } from './module/tenant/sessions/sessions.routes.js';
 import tenantBillingRoutes from './module/tenant/billing/billing.routes.js';
 import tenantFinanceRoutes from './module/tenant/finance/finance.routes.js';
+import tenantDeliveryRoutes from './module/tenant/workspace/delivery.routes.js';
 import tenantWorkspaceRoutes from './module/tenant/workspace/workspace.routes.js';
 import tenantRagRoutes from './module/tenant/ai/rag.routes.js';
 import tenantCopilotRoutes from './module/tenant/ai/copilot.routes.js';
@@ -112,6 +113,7 @@ await fastify.register(tenantSessionRoutes, { prefix: '/api/v1/tenant/sessions' 
 await fastify.register(tenantNotificationRoutes, { prefix: '/api/v1/tenant/notifications' });
 await fastify.register(tenantBillingRoutes, { prefix: '/api/v1/tenant/billing' });
 await fastify.register(tenantFinanceRoutes,{prefix:'/api/v1/tenant/finance'});
+await fastify.register(tenantDeliveryRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantWorkspaceRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantRagRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantCopilotRoutes, { prefix: '/api/v1/tenant/ai' });

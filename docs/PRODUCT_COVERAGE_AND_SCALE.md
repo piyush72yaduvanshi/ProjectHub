@@ -90,3 +90,6 @@ The next acceptance slice adds a CI-only real-auth browser test (board, sprint l
 
 ## v1.4 role portal increment
 See [role portal acceptance and outstanding scope](ROLE_PORTAL_ACCEPTANCE.md). No 100k live capacity claim.
+
+## Delivery workflow update
+See [Delivery & QA workspace v1.5](DELIVERY_QA_ACCEPTANCE.md) for the current increment and remaining launch gates. The earlier score table is a historical baseline, not a new completeness estimate.

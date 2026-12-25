@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 const base='http://127.0.0.1:4173',api='http://127.0.0.1:5000/api/v1';
 if(process.env.PROJECTHUB_CI_ACCEPTANCE!=='true'||!process.env.ACCEPTANCE_FIXTURE)throw Error('Isolated acceptance fixture required');
-const {admins,viewers,bdes,customers,accounts}=JSON.parse(await readFile(process.env.ACCEPTANCE_FIXTURE,'utf8'));
+const {admins,viewers,bdes,customers,accounts,reviewers}=JSON.parse(await readFile(process.env.ACCEPTANCE_FIXTURE,'utf8'));
 const owner=admins[0],foreign=admins[1],viewer=viewers[0];
 const browser=await chromium.launch({headless:true});
 const errors=[];
@@ -166,6 +166,51 @@ try{
  await customerPage.getByRole('button',{name:'Sign in',exact:true}).waitFor();
  assert.equal((await customerPage.request.get(api+'/customer/me',{headers:custHeaders})).status(),401);
  await customerContext.close();
+ // Delivery/QA acceptance: independent approver, exact-run signoff and impossible cycle.
+ const deliveryOwner=await newPage(owner),deliveryReviewer=await newPage(reviewers[0]),deliveryViewer=await newPage(viewer);
+ const d=board(owner)+'/delivery',qa=api+'/tenant/projects/'+owner.projectId;
+ async function expectData(page,path,method,body,status=200){const r=await request(page,path,method,body);assert.equal(r.status(),status,await r.text());return (await r.json()).data}
+ const ownerPage=deliveryOwner.page, reviewerPage=deliveryReviewer.page;
+ const t1=(await expectData(ownerPage,board(owner)+'/tasks','POST',{title:'Release acceptance prerequisite'},201)).task;
+ const t2=(await expectData(ownerPage,board(owner)+'/tasks','POST',{title:'Release acceptance dependent'},201)).task;
+ const epic=(await expectData(ownerPage,d+'/epics','POST',{name:'Release acceptance epic'})).epic;
+ await expectData(ownerPage,d+'/epic-links','POST',{taskId:t1.id,epicId:epic.id});
+ await expectData(ownerPage,d+'/dependencies','POST',{dependentId:t2.id,prerequisiteId:t1.id});
+ assert.equal((await request(ownerPage,d+'/dependencies','POST',{dependentId:t1.id,prerequisiteId:t2.id})).status(),409);
+ assert.equal((await request(ownerPage,board(owner)+'/tasks/'+t2.id,'PATCH',{status:'IN_PROGRESS',expectedUpdatedAt:t2.updatedAt})).status(),409);
+ assert.equal((await request(deliveryViewer.page,d+'/epics','POST',{name:'Forbidden epic'})).status(),403);
+ assert.equal((await request(deliveryViewer.page,qa+'/test-cases','POST',{title:'Forbidden QA case'})).status(),403);
+ assert.equal((await request(ownerPage,board(foreign)+'/delivery')).status(),404);
+ const tc=(await expectData(ownerPage,qa+'/test-cases','POST',{title:'Acceptance run case',testSteps:['Verify release'],expectedResult:'Pass'},201)).testCase;
+ const run=(await expectData(ownerPage,qa+'/test-runs','POST',{name:'Acceptance QA run',testCaseIds:[tc.id]},201)).testRun;
+ const runPath=api+'/tenant/test-runs/'+run.id;
+ assert.equal((await request(ownerPage,runPath+'/complete','POST',{})).status(),409);
+ assert.equal((await request(ownerPage,qa+'/qa-signoff','POST',{testRunId:run.id,status:'APPROVED'})).status(),409);
+ await expectData(ownerPage,runPath+'/execute','POST',{testCaseId:tc.id,result:'PASS'});
+ await expectData(ownerPage,runPath+'/complete','POST',{});
+ const signoff=(await expectData(ownerPage,qa+'/qa-signoff','POST',{testRunId:run.id,status:'APPROVED'},201)).signoff;assert.equal(signoff.testRunId,run.id);
+ assert.equal((await request(ownerPage,runPath+'/execute','POST',{testCaseId:tc.id,result:'FAIL'})).status(),409);
+ for(let t of [t1,t2]){
+  const review=(await expectData(ownerPage,d+'/reviews','POST',{kind:'CODE',taskId:t.id,title:'Review '+t.title,pullRequestUrl:'https://github.com/example/project/pull/1'})).review;
+  const decision={action:'APPROVE',expectedUpdatedAt:review.updatedAt};
+  assert.equal((await request(ownerPage,d+'/reviews/'+review.id,'PATCH',decision)).status(),403);
+  await expectData(reviewerPage,d+'/reviews/'+review.id,'PATCH',decision);
+  for(const status of ['IN_PROGRESS','IN_REVIEW','COMPLETED'])t=(await expectData(ownerPage,board(owner)+'/tasks/'+t.id,'PATCH',{status,expectedUpdatedAt:t.updatedAt})).task;
+ }
+ let release=(await expectData(ownerPage,d+'/releases','POST',{version:'acceptance-v1',taskIds:[t1.id,t2.id],qaRunId:run.id})).release;
+ release=(await expectData(ownerPage,d+'/releases/'+release.id,'PATCH',{action:'SUBMIT',expectedUpdatedAt:release.updatedAt})).release;
+ assert.equal((await request(ownerPage,d+'/releases/'+release.id,'PATCH',{action:'APPROVE',expectedUpdatedAt:release.updatedAt})).status(),403);
+ release=(await expectData(reviewerPage,d+'/releases/'+release.id,'PATCH',{action:'APPROVE',expectedUpdatedAt:release.updatedAt})).release;
+ release=(await expectData(reviewerPage,d+'/releases/'+release.id,'PATCH',{action:'RELEASE',expectedUpdatedAt:release.updatedAt})).release;
+ assert.equal(release.status,'RELEASED');
+ await ownerPage.getByRole('link',{name:'Board & project assistant'}).click();
+ await ownerPage.getByRole('button',{name:'Delivery planning',exact:true}).click();
+ await ownerPage.getByText('Release acceptance epic',{exact:true}).waitFor();
+ await ownerPage.getByRole('heading',{name:'Release management'}).waitFor();
+ await ownerPage.getByRole('button',{name:'QA testing',exact:true}).click();
+ await ownerPage.getByText('Acceptance QA run',{exact:false}).first().waitFor({state:'attached'});
+ await ownerPage.getByRole('heading',{name:'QA test execution & signoff'}).waitFor();
+ await deliveryOwner.ctx.close();await deliveryReviewer.ctx.close();await deliveryViewer.ctx.close();
  assert.deepEqual(errors,[],'No uncaught browser JavaScript errors');
  console.log('PASS: actual login, role directory, task create/move, sprint create/start/complete, stale mutation rejection, local RAG citation, blocked prompt, mobile chat, read-only role, cross-tenant denial, role aggregates, issue editing, BDE follow-up and customer scope/session/quotation checks.');
 }finally{await browser.close()}

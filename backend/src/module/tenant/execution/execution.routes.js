@@ -2,6 +2,8 @@
  * Tenant Execution & Task Management Routes (/api/v1/tenant/*)
  */
 
+import {assertTaskDependencyTransition,problem} from '../workspace/delivery.js';
+import {canTransition,serializableTransaction} from '../workspace/board.js';
 import { getWorkspaceAccess } from '../workspace/access.js';
 import { prisma } from '../../../config/prisma.js';
 import { successResponse, errorResponse } from '../../../utils/response.js';
@@ -159,9 +161,14 @@ export default async function tenantExecutionRoutes(fastify) {
         const { title, description, status, priority, assignedToId, actualMinutes, dueDate } = req.body || {};
         if (assignedToId && (!UUID_REGEX.test(assignedToId) || !await prisma.user.findFirst({where:{id:assignedToId,companyId:req.user.companyId,status:'ACTIVE',deletedAt:null,OR:[{id:access.project.ownerId},{projectMemberships:{some:{companyId:req.user.companyId,projectId:existing.projectId,isActive:true,leftAt:null}}}]},select:{id:true}}))) return reply.code(400).send(errorResponse('INVALID_ASSIGNEE','Assignee must be an active project member'));
 
-        const updated = await prisma.$transaction(async (tx) => {
+        const updated = await serializableTransaction(prisma,async (tx) => {
+          const liveAccess=await getWorkspaceAccess(tx, req.user, existing.projectId);
+          if(!liveAccess?.canManageTasks)throw problem(403,'Project task edit access required');
+          if(status&&!canTransition(existing.status,status))throw problem(409,'Invalid status transition');
+          if(existing.sprintId&&await tx.projectSprint.findFirst({where:{id:existing.sprintId,companyId:req.user.companyId,projectId:existing.projectId,status:'COMPLETED'},select:{id:true}}))throw problem(409,'Completed sprint work is locked');
+          await assertTaskDependencyTransition(tx,{companyId:req.user.companyId,projectId:existing.projectId},taskId,existing.status,status);
           const saved = await tx.task.update({
-            where: { id: taskId },
+            where: { id: taskId, companyId:req.user.companyId, projectId:existing.projectId, deletedAt:null, updatedAt:existing.updatedAt },
             data: {
               ...(title !== undefined ? { title: String(title).trim() } : {}),
               ...(description !== undefined ? { description } : {}),
@@ -201,6 +208,7 @@ export default async function tenantExecutionRoutes(fastify) {
 
         return reply.code(200).send(successResponse({ task: updated }, 'Task updated'));
       } catch (err) {
+        if(['P2025','P2034'].includes(err.code))return reply.code(409).send(errorResponse('CONFLICT','Concurrent task change. Refresh and retry.'));
         return handleErr(err, req, reply, 'Failed to update task');
       }
     }

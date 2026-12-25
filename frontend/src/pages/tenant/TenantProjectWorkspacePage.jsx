@@ -13,7 +13,8 @@ import {
   tenantExecutionService,
   tenantQaService,
 } from '../../api/tenantApi';
-import { ArrowRight, CheckCircle2, FileText, Palette, ShieldCheck, ListTodo, Bug, PackageCheck } from 'lucide-react';
+import QualityWorkspace from '../../components/tenant/QualityWorkspace';
+import { ArrowRight, CheckCircle2, FileText, Palette, ShieldCheck, ListTodo, PackageCheck } from 'lucide-react';
 
 const STAGES = [
   'INTAKE',
@@ -41,8 +42,6 @@ export default function TenantProjectWorkspacePage() {
   const [tasks, setTasks] = useState([]);
   const [taskTitle, setTaskTitle] = useState('');
   const [qa, setQa] = useState({ testCases: [], testRuns: [], defects: [], signoffs: [] });
-  const [tcTitle, setTcTitle] = useState('');
-  const [defectTitle, setDefectTitle] = useState('');
   const [closureNotes, setClosureNotes] = useState('');
   const [comment, setComment] = useState('');
   const [loading, setLoading] = useState(true);
@@ -431,84 +430,7 @@ export default function TenantProjectWorkspacePage() {
               </div>
             )}
 
-            {tab === 'qa' && (
-              <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
-                <div className="flex justify-between items-center">
-                  <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-                    <Bug className="w-4 h-4 text-indigo-400" /> QA Test Cases & Defects
-                  </h2>
-                  <button
-                    onClick={async () => {
-                      await tenantQaService.signoff(id, { status: 'APPROVED', comments: 'QA verified' });
-                      setNotice('QA Signoff approved.');
-                      await loadWorkspace();
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs"
-                  >
-                    Approve QA Signoff
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="flex gap-2">
-                    <input
-                      value={tcTitle}
-                      onChange={(e) => setTcTitle(e.target.value)}
-                      placeholder="New test case..."
-                      className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
-                    />
-                    <button
-                      onClick={async () => {
-                        if (!tcTitle.trim()) return;
-                        await tenantQaService.createTestCase(id, { title: tcTitle });
-                        setTcTitle('');
-                        await loadWorkspace();
-                      }}
-                      className="px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs"
-                    >
-                      Add TC
-                    </button>
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      value={defectTitle}
-                      onChange={(e) => setDefectTitle(e.target.value)}
-                      placeholder="Report defect..."
-                      className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
-                    />
-                    <button
-                      onClick={async () => {
-                        if (!defectTitle.trim()) return;
-                        await tenantQaService.createDefect(id, { title: defectTitle });
-                        setDefectTitle('');
-                        await loadWorkspace();
-                      }}
-                      className="px-3 py-2 rounded-lg bg-red-600 text-white text-xs"
-                    >
-                      Report Bug
-                    </button>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  {qa.defects?.map((d) => (
-                    <div key={d.id} className="flex items-center justify-between p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs">
-                      <span className="text-slate-100">{d.title} ({d.severity})</span>
-                      <select
-                        value={d.status}
-                        onChange={async (e) => {
-                          await tenantQaService.updateDefect(d.id, { status: e.target.value });
-                          await loadWorkspace();
-                        }}
-                        className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
-                      >
-                        {['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'FIXED', 'READY_FOR_RETEST', 'VERIFIED', 'REOPENED', 'CLOSED'].map((s) => (
-                          <option key={s} value={s}>{s}</option>
-                        ))}
-                      </select>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {tab === 'qa' && <QualityWorkspace key={id} projectId={id}/>}
 
             {tab === 'delivery' && (
               <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">

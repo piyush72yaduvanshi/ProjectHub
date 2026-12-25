@@ -1,7 +1,7 @@
 // Single, fail-closed policy for the new board and project knowledge assistant.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid=value=>typeof value==='string'&&uuid.test(value);
-const permissions=['projects.read','tasks.read','tasks.manage','documents.read','qa.read','designs.read'];
+const permissions=['projects.read','tasks.read','tasks.manage','documents.read','qa.read','qa.manage','qa.signoff','designs.read','designs.manage','designs.approve','delivery.manage'];
 export async function getWorkspaceAccess(db,user,projectId,now=new Date()){
   if(!user?.companyId||!isUuid(projectId)||user.scope==='PLATFORM')return null;
   const project=await db.project.findFirst({
@@ -31,6 +31,10 @@ export async function getWorkspaceAccess(db,user,projectId,now=new Date()){
   const canUpdateOwnTasks=!full&&!overviewOnly&&canReadTasks&&can('tasks.manage')&&writable&&member?.access!=='VIEW';
   return {project,admin,owner,scope:full?'project':overviewOnly?'overview':'assigned',canReadTasks,canManageTasks,canUpdateOwnTasks,
     canReadDocs:full&&can('documents.read'),canReadQa:full&&can('qa.read'),canReadDesigns:full&&can('designs.read'),canUseExternal:(admin||owner)&&full,
+    canReadDelivery:full&&canReadTasks,canManageQa:editable&&writable&&can('qa.read')&&can('qa.manage'),canSignoffQa:editable&&writable&&can('qa.read')&&can('qa.signoff'),
+    canManageDesigns:editable&&writable&&can('designs.read')&&can('designs.manage'),
+    canApproveDesigns:editable&&writable&&can('designs.read')&&can('designs.approve'),
+    canManageDelivery:editable&&writable&&canReadTasks&&can('qa.read')&&can('delivery.manage'),
     taskWhere:{companyId:user.companyId,projectId,deletedAt:null,...(!full?{assignedToId:user.id}:{})}};
 }
-export const publicCapabilities=a=>({scope:a.scope,canReadTasks:a.canReadTasks,canManageTasks:a.canManageTasks,canUpdateOwnTasks:a.canUpdateOwnTasks,canReadDocs:a.canReadDocs,canReadQa:a.canReadQa,canReadDesigns:a.canReadDesigns,canUseExternal:a.canUseExternal});
+export const publicCapabilities=a=>({scope:a.scope,canReadTasks:a.canReadTasks,canManageTasks:a.canManageTasks,canUpdateOwnTasks:a.canUpdateOwnTasks,canReadDocs:a.canReadDocs,canReadQa:a.canReadQa,canReadDesigns:a.canReadDesigns,canUseExternal:a.canUseExternal,canReadDelivery:a.canReadDelivery,canManageQa:a.canManageQa,canSignoffQa:a.canSignoffQa,canManageDesigns:a.canManageDesigns,canApproveDesigns:a.canApproveDesigns,canManageDelivery:a.canManageDelivery});
