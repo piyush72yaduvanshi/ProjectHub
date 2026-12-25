@@ -1,0 +1,68 @@
+import { z } from 'zod';
+import { prisma } from '../../../config/prisma.js';
+import { requireTenantPermission } from '../shared/tenant.helpers.js';
+import { AI_ACTIONS, generateDraft } from './copilot.engine.js';
+import { successResponse, errorResponse } from '../../../utils/response.js';
+
+const input=z.object({action:z.enum(Object.keys(AI_ACTIONS)),notes:z.string().max(4000).default(''),useExternal:z.boolean().default(false)}).strict();
+const uuid=z.string().uuid();
+const isAdmin=user=>user.roles?.some(r=>['company-admin','admin'].includes(r.slug));
+const config=()=>({external:process.env.PROJECTHUB_AI_EXTERNAL==='true' && Boolean(process.env.OPENAI_API_KEY),model:process.env.PROJECTHUB_AI_MODEL||'gpt-4o-mini'});
+async function ownedProject(db,user,id) {
+  if(!uuid.safeParse(id).success) return null;
+  return db.project.findFirst({where:{id,companyId:user.companyId,deletedAt:null,...(!isAdmin(user)?{ownerId:user.id}:{})},
+    select:{id:true,companyId:true,name:true,code:true,description:true,stage:true,status:true,targetEndDate:true}});
+}
+async function reserveQuota(db,companyId,userId) {
+  const now=new Date(),windowStart=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate())),windowEnd=new Date(+windowStart+86400000);
+  return db.$transaction(async tx=>{
+    for(const [metric,limit] of [['copilot:tenant',100n],['copilot:user:'+userId,25n]]){
+      const key={companyId,metric,windowStart};
+      await tx.aIRateLimit.upsert({where:{companyId_metric_windowStart:key},create:{...key,windowEnd,limitValue:limit,currentValue:0n},update:{}});
+      const result=await tx.aIRateLimit.updateMany({where:{...key,currentValue:{lt:limit}},data:{currentValue:{increment:1n}}});
+      if(!result.count){const e=new Error('Daily Copilot quota reached');e.statusCode=429;throw e;}
+    }
+  });
+}
+export function createCopilotRoutes({db=prisma,permission=requireTenantPermission,generate=generateDraft}={}) {
+ return async function(fastify) {
+  const guard=[fastify.authenticate,permission('projects.read')];
+  fastify.get('/capabilities',{preHandler:guard},async()=>successResponse({actions:AI_ACTIONS,externalAvailable:config().external,limits:{perUserDaily:25,perTenantDaily:100},access:'Project owner or tenant admin'}));
+  fastify.get('/projects/:projectId/history',{preHandler:guard},async(req,reply)=>{
+    const p=await ownedProject(db,req.user,req.params.projectId);
+    if(!p)return reply.code(404).send(errorResponse('NOT_FOUND','Project unavailable to this user'));
+    const history=await db.aIRequest.findMany({where:{companyId:req.user.companyId,projectId:p.id,userId:req.user.id},select:{id:true,action:true,provider:true,status:true,createdAt:true,completedAt:true,totalTokens:true},orderBy:{createdAt:'desc'},take:30});
+    return successResponse({history});
+  });
+  fastify.post('/projects/:projectId/draft',{preHandler:guard},async(req,reply)=>{
+    const parsed=input.safeParse(req.body);
+    if(!parsed.success)return reply.code(400).send(errorResponse('INVALID_INPUT','Select a valid action and provide notes under 4,000 characters.'));
+    const p=await ownedProject(db,req.user,req.params.projectId);
+    if(!p)return reply.code(404).send(errorResponse('NOT_FOUND','Project unavailable to this user'));
+    const {action,notes,useExternal}=parsed.data,cfg=config();
+    const provider=useExternal&&action!=='risk'?'openai':'local';
+    if(provider==='openai'&&!cfg.external)return reply.code(503).send(errorResponse('AI_DISABLED','External AI is not enabled. Use local mode.'));
+    try {await reserveQuota(db,p.companyId,req.user.id);} catch(e) {
+      if(e.statusCode===429)return reply.code(429).send(errorResponse('AI_QUOTA',e.message));
+      req.log.error('Copilot quota unavailable');
+      return reply.code(503).send(errorResponse('AI_UNAVAILABLE','Copilot quota service unavailable'));
+    }
+    const request=await db.aIRequest.create({data:{companyId:p.companyId,userId:req.user.id,projectId:p.id,provider,model:provider==='openai'?cfg.model:'rules-v1',action,status:'PROCESSING',startedAt:new Date()}});
+    try {
+      const [tasks,defects]=await Promise.all([
+        db.task.findMany({where:{companyId:p.companyId,projectId:p.id,deletedAt:null},select:{title:true,status:true,priority:true,dueDate:true},orderBy:{updatedAt:'desc'},take:101}),
+        db.defect.findMany({where:{companyId:p.companyId,projectId:p.id},select:{title:true,severity:true,status:true},orderBy:{updatedAt:'desc'},take:101})
+      ]);
+      const draft=await generate({action,snapshot:{...p,tasks,defects,sampled:tasks.length>100||defects.length>100},notes,provider,model:cfg.model,apiKey:process.env.OPENAI_API_KEY});
+      await db.aIRequest.update({where:{id:request.id},data:{status:'COMPLETED',completedAt:new Date(),...draft.usage}});
+      return successResponse({...draft,requestId:request.id},'Draft created. Review required.');
+    } catch(e) {
+      // Persist only request metadata, never provider inputs, notes or output.
+      await db.aIRequest.update({where:{id:request.id},data:{status:'FAILED',completedAt:new Date(),errorMessage:'Draft generation failed'}}).catch(()=>{});
+      req.log.warn('Copilot draft generation failed');
+      return reply.code(502).send(errorResponse('AI_FAILED','Draft could not be generated. Please retry or use local mode.'));
+    }
+  });
+ };
+}
+export default createCopilotRoutes();

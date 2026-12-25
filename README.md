@@ -41,3 +41,29 @@ npx vite --port 5174   # Runs on http://localhost:5174
 
 ### 6. Production Deployment
 See [backend/docs/PRODUCTION_READINESS_AND_RUNBOOK.md](backend/docs/PRODUCTION_READINESS_AND_RUNBOOK.md), [backend/.env.production.example](backend/.env.production.example), and [frontend/.env.production.example](frontend/.env.production.example) for the complete 17-step production cutover checklist, backup/restore scripts, and security configuration.
+
+## AI upgrade candidate v1.1
+Start with the **offline interactive demo**: open `demo/ProjectHub_Interactive_Demo.html` in a modern web browser. It uses synthetic data, the shared rules engine, and simplified local approval interactions; it requires no backend or credentials. These are not live tenant records.
+
+For the full-stack application, configure the existing Docker services using the ports in backend/.env.example:
+```sh
+cd backend
+cp .env.example .env
+docker compose up -d
+npm ci
+npx prisma migrate deploy
+npx prisma generate
+npm run seed
+npm run test:copilot
+npm run dev
+```
+In another terminal:
+```sh
+cd frontend
+npm ci
+npm run build
+npm run dev -- --port 5174
+```
+Create/sign in to a tenant, open a project as its owner or tenant admin, choose **AI Copilot**, generate a draft, and explicitly transfer it to the study/document editor or copy it. Set PROJECTHUB_AI_EXTERNAL=true and provide a server-side OPENAI_API_KEY only after permission to send project data externally. Local rules run without keys.
+
+Read [AI upgrade audit and roadmap](AI_UPGRADE_PLAN.md) and [Copilot API contract](backend/docs/AI_COPILOT_IMPLEMENTATION.md). This is a validated upgrade candidate with focused tests, not a production-readiness certification; real infrastructure and complete regression/UAT are still required.

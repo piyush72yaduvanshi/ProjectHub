@@ -134,9 +134,9 @@ export default function TenantLayout({ children }) {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-200 flex">
+    <div className="min-h-screen bg-[#0b111e] text-slate-200 flex">
       {/* Sidebar */}
-      <aside className="w-64 bg-slate-900/50 border-r border-slate-800 hidden md:flex flex-col">
+      <aside className="w-64 shrink-0 bg-[#111a2b] border-r border-slate-800 hidden md:flex flex-col sticky top-0 h-screen">
         <div className="p-6 border-b border-slate-800 flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
             <Box className="w-5 h-5" />
@@ -149,7 +149,7 @@ export default function TenantLayout({ children }) {
           </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -306,7 +306,7 @@ export default function TenantLayout({ children }) {
           </div>
         </header>
 
-        <main className="flex-1 overflow-auto p-6">{children}</main>
+        <main className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
   );

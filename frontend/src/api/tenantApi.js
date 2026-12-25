@@ -260,3 +260,9 @@ export const publicSiteService = {
   validateCoupon: (code, amount) => api.post('/tenant/billing/validate-coupon', { code, amount }),
   getReferrals: () => api.get('/tenant/billing/referrals'),
 };
+
+export const tenantCopilotService = {
+  capabilities: () => api.get('/tenant/ai/capabilities'),
+  generate: (projectId, payload) => api.post('/tenant/ai/projects/'+projectId+'/draft', payload, { timeout: 35000 }),
+  history: (projectId) => api.get('/tenant/ai/projects/'+projectId+'/history'),
+};

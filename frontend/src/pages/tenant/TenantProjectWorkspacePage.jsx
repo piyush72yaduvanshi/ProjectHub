@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import TenantLayout from '../../components/tenant/TenantLayout';
+import ProjectCopilot from '../../components/tenant/ProjectCopilot';
 import {
   tenantProjectsService,
   tenantLifecycleService,
@@ -102,7 +103,7 @@ export default function TenantProjectWorkspacePage() {
 
   return (
     <TenantLayout>
-      <div className="space-y-6 max-w-6xl">
+      <div className="space-y-6 max-w-[1440px] mx-auto">
         {error && <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-sm">{error}</div>}
         {notice && <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm">{notice}</div>}
 
@@ -110,7 +111,7 @@ export default function TenantProjectWorkspacePage() {
           <div className="p-8 text-center text-slate-400 text-sm">{loading ? 'Loading workspace...' : 'Project not found.'}</div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-700/70 bg-gradient-to-br from-[#182341] via-slate-900 to-slate-900 p-5 sm:p-7">
               <div>
                 <div className="text-xs font-mono text-indigo-400">{project.code}</div>
                 <h1 className="text-2xl font-bold text-slate-100">{project.name}</h1>
@@ -130,7 +131,7 @@ export default function TenantProjectWorkspacePage() {
             </div>
 
             {/* 10-Stage Stepper */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2 rounded-2xl bg-slate-900/60 border border-slate-800 p-3">
               {STAGES.map((st, idx) => (
                 <div
                   key={st}
@@ -151,6 +152,7 @@ export default function TenantProjectWorkspacePage() {
             <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-2">
               {[
                 ['overview', 'Overview & History'],
+                ['copilot', '✦ AI Copilot'],
                 ['study', 'Study'],
                 ['docs', 'Documentation'],
                 ['design', 'Design & Verify'],
@@ -169,6 +171,8 @@ export default function TenantProjectWorkspacePage() {
                 </button>
               ))}
             </div>
+
+            {tab === 'copilot' && <ProjectCopilot key={id} projectId={id} onUseDocument={(text)=>{ setDocForm(prev=>({...prev,content:text})); setTab('docs'); }} onUseStudy={(text)=>{setStudy(prev=>({...prev,requirementsSummary:text})); setTab('study');}} />}
 
             {tab === 'overview' && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

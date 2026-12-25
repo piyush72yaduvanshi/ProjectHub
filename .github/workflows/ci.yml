@@ -43,6 +43,7 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npx prisma migrate status
       - run: node --test tests/*.test.js
+      - run: npm run test:copilot
 
   frontend:
     runs-on: ubuntu-latest
