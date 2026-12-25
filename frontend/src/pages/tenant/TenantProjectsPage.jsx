@@ -155,6 +155,7 @@ export default function TenantProjectsPage() {
                         >
                           Open Workspace
                         </Link>
+                        <Link to={`/workspace/projects/${p.id}/agile`} className="px-2.5 py-1 rounded bg-indigo-600 text-white text-xs">Agile & AI</Link>
                         <button
                           onClick={() => handleArchiveToggle(p)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs"

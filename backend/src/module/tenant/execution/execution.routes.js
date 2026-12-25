@@ -2,6 +2,7 @@
  * Tenant Execution & Task Management Routes (/api/v1/tenant/*)
  */
 
+import { getWorkspaceAccess } from '../workspace/access.js';
 import { prisma } from '../../../config/prisma.js';
 import { successResponse, errorResponse } from '../../../utils/response.js';
 import {
@@ -28,12 +29,12 @@ export default async function tenantExecutionRoutes(fastify) {
     async (req, reply) => {
       try {
         const { projectId } = req.params;
+        const access = await getWorkspaceAccess(prisma, req.user, projectId);
+        if (!access?.canReadTasks) return reply.code(404).send(errorResponse('NOT_FOUND','Project tasks unavailable'));
         const status = req.query?.status ? String(req.query.status).toUpperCase() : undefined;
         const tasks = await prisma.task.findMany({
           where: {
-            projectId,
-            companyId: req.user.companyId,
-            deletedAt: null,
+            ...access.taskWhere,
             ...(status ? { status } : {}),
           },
           orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
@@ -76,6 +77,10 @@ export default async function tenantExecutionRoutes(fastify) {
           return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'Task title is required'));
         }
 
+        const access = await getWorkspaceAccess(prisma, req.user, projectId);
+        if (!access?.canManageTasks) return reply.code(403).send(errorResponse('FORBIDDEN','Project task edit access required'));
+        if (parentTaskId && (!UUID_REGEX.test(parentTaskId) || !await prisma.task.findFirst({where:{...access.taskWhere,id:parentTaskId},select:{id:true}}))) return reply.code(400).send(errorResponse('INVALID_PARENT','Parent task must belong to this project'));
+        if (assignedToId && (!UUID_REGEX.test(assignedToId) || !await prisma.user.findFirst({where:{id:assignedToId,companyId:req.user.companyId,status:'ACTIVE',deletedAt:null,OR:[{id:access.project.ownerId},{projectMemberships:{some:{companyId:req.user.companyId,projectId,isActive:true,leftAt:null}}}]},select:{id:true}}))) return reply.code(400).send(errorResponse('INVALID_ASSIGNEE','Assignee must be an active project member'));
         const project = await prisma.project.findFirst({
           where: { id: projectId, companyId: req.user.companyId, deletedAt: null },
         });
@@ -148,7 +153,11 @@ export default async function tenantExecutionRoutes(fastify) {
         });
         if (!existing) return reply.code(404).send(errorResponse('NOT_FOUND', 'Task not found'));
 
+        const access = await getWorkspaceAccess(prisma, req.user, existing.projectId);
+        if (!access?.canManageTasks) return reply.code(403).send(errorResponse('FORBIDDEN','Project task edit access required'));
+        if(existing.sprintId && await prisma.projectSprint.findFirst({where:{id:existing.sprintId,companyId:req.user.companyId,projectId:existing.projectId,status:'COMPLETED'},select:{id:true}})) return reply.code(409).send(errorResponse('SPRINT_CLOSED','Completed sprint work is locked'));
         const { title, description, status, priority, assignedToId, actualMinutes, dueDate } = req.body || {};
+        if (assignedToId && (!UUID_REGEX.test(assignedToId) || !await prisma.user.findFirst({where:{id:assignedToId,companyId:req.user.companyId,status:'ACTIVE',deletedAt:null,OR:[{id:access.project.ownerId},{projectMemberships:{some:{companyId:req.user.companyId,projectId:existing.projectId,isActive:true,leftAt:null}}}]},select:{id:true}}))) return reply.code(400).send(errorResponse('INVALID_ASSIGNEE','Assignee must be an active project member'));
 
         const updated = await prisma.$transaction(async (tx) => {
           const saved = await tx.task.update({
@@ -212,6 +221,8 @@ export default async function tenantExecutionRoutes(fastify) {
         });
         if (!task) return reply.code(404).send(errorResponse('NOT_FOUND', 'Task not found'));
 
+        const access = await getWorkspaceAccess(prisma,req.user,task.projectId);
+        if(!access?.canReadTasks || (access.scope!=='project'&&task.assignedToId!==req.user.id)) return reply.code(404).send(errorResponse('NOT_FOUND','Task not found'));
         const comment = await prisma.taskComment.create({
           data: {
             companyId: req.user.companyId,

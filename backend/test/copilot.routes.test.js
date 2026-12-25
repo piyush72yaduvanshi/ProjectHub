@@ -20,7 +20,7 @@ function fixture({quota=true,externalFail=false}={}){
  };
  const app=Fastify();
  app.decorate('authenticate',async(req,reply)=>{if(req.headers.authorization!=='Bearer demo')return reply.code(401).send({success:false});req.user={...user,...(req.headers['x-other-tenant']?{companyId:'other-tenant'}:{})}});
- app.register(createCopilotRoutes({db,permission:()=>async()=>{},...(externalFail?{generate:async()=>{throw new Error('provider failure')}}:{})}),{prefix:'/api/v1/tenant/ai'});
+ app.register(createCopilotRoutes({db,permission:()=>async()=>{},access:async(_db,u,p)=>u.companyId===user.companyId&&p===id?{owner:true,admin:false,canReadTasks:true,canReadQa:true}:null,...(externalFail?{generate:async()=>{throw new Error('provider failure')}}:{})}),{prefix:'/api/v1/tenant/ai'});
  return {app,requests,updated,queries};
 }
 const path='/api/v1/tenant/ai/projects/'+id+'/draft';

@@ -266,3 +266,14 @@ export const tenantCopilotService = {
   generate: (projectId, payload) => api.post('/tenant/ai/projects/'+projectId+'/draft', payload, { timeout: 35000 }),
   history: (projectId) => api.get('/tenant/ai/projects/'+projectId+'/history'),
 };
+
+export const tenantWorkspaceService = {
+  list: (params={}) => api.get("/tenant/workspaces/", {params}),
+  get: id => api.get('/tenant/workspaces/'+id),
+  createTask: (id,data) => api.post('/tenant/workspaces/'+id+'/tasks',data),
+  updateTask: (id,taskId,data) => api.patch('/tenant/workspaces/'+id+'/tasks/'+taskId,data),
+  createSprint: (id,data) => api.post('/tenant/workspaces/'+id+'/sprints',data),
+  updateSprint: (id,sprintId,data) => api.patch('/tenant/workspaces/'+id+'/sprints/'+sprintId,data),
+  assistantCapabilities: id => api.get('/tenant/workspaces/'+id+'/assistant/capabilities'),
+  ask: (id,data) => api.post('/tenant/workspaces/'+id+'/assistant',data,{timeout:35000}),
+};

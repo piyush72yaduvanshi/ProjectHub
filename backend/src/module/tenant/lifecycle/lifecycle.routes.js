@@ -241,14 +241,16 @@ export default async function tenantLifecycleRoutes(fastify) {
         const { projectId, versionId } = req.params;
         const { decision = 'APPROVED' } = req.body || {};
         const version = await prisma.documentVersion.findFirst({
-          where: { id: versionId, companyId: req.user.companyId, document: { projectId } },
+          where: { id: versionId, companyId: req.user.companyId, status: { in: ['DRAFT','READY_FOR_REVIEW','VERIFIED'] }, document: { projectId, companyId: req.user.companyId, deletedAt: null } },
+          include: { document: { select: { currentVersionNumber: true } } },
         });
-        if (!version) return reply.code(404).send(errorResponse('NOT_FOUND', 'Document version not found'));
+        if (!version) return reply.code(404).send(errorResponse('NOT_FOUND', 'Document version not found or immutable'));
+        if (version.versionNumber !== version.document.currentVersionNumber) return reply.code(409).send(errorResponse('CONFLICT', 'Only the current version may be reviewed'));
 
         const isApproved = decision === 'APPROVED';
         const updated = await prisma.$transaction(async (tx) => {
           const ver = await tx.documentVersion.update({
-            where: { id: versionId },
+            where: { id: versionId, companyId: req.user.companyId, status: { in: ['DRAFT','READY_FOR_REVIEW','VERIFIED'] } },
             data: {
               status: isApproved ? 'VERIFIED' : 'DRAFT',
               verifiedById: isApproved ? req.user.id : null,
@@ -256,7 +258,7 @@ export default async function tenantLifecycleRoutes(fastify) {
             },
           });
           await tx.projectDocument.update({
-            where: { id: version.documentId },
+            where: { id: version.documentId, companyId: req.user.companyId, currentVersionNumber: version.versionNumber, status: { in: ['DRAFT','IN_REVIEW','VERIFIED'] } },
             data: { status: isApproved ? 'VERIFIED' : 'DRAFT' },
           });
           return ver;
@@ -498,11 +500,6 @@ export default async function tenantLifecycleRoutes(fastify) {
           toStage: 'PUBLISHED',
           reason: req.body?.reason || 'Project verified and published',
           metadata: { publishedAt: new Date().toISOString(), publishedById: req.user.id },
-        });
-
-        await prisma.projectDocument.updateMany({
-          where: { projectId, companyId: req.user.companyId },
-          data: { status: 'PUBLISHED', publishedById: req.user.id, publishedAt: new Date() },
         });
 
         return reply.code(200).send(successResponse(result, 'Project published successfully'));

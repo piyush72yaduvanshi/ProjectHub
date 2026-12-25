@@ -638,6 +638,7 @@ model Company {
   fileAssets             FileAsset[]
   fileVersions           FileVersion[]
 
+  sprints                ProjectSprint[]
   tasks                  Task[]
   taskComments           TaskComment[]
   taskHistory            TaskHistory[]
@@ -1472,6 +1473,7 @@ model Project {
   designs          Design[]
   designAssignments DesignAssignment[]
   designAssets     DesignAsset[]
+  sprints          ProjectSprint[]
   tasks            Task[]
   stagingItems     StagingItem[]
   queries          Query[]
@@ -1492,6 +1494,7 @@ model Project {
   aiRequests      AIRequest[]
 
   @@unique([companyId, code])
+  @@index([companyId, id])
   @@index([companyId])
   @@index([companyId, status])
   @@index([companyId, stage])
@@ -2226,6 +2229,32 @@ model FileVersion {
   @@map("file_versions")
 }
 
+enum SprintStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+}
+
+model ProjectSprint {
+  id          String       @id @default(uuid()) @db.Uuid
+  companyId   String       @db.Uuid
+  projectId   String       @db.Uuid
+  name        String
+  goal        String?
+  status      SprintStatus @default(PLANNED)
+  startsAt    DateTime
+  endsAt      DateTime
+  completedAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks       Task[]
+
+  @@index([companyId, projectId, status])
+  @@map("project_sprints")
+}
+
 model Task {
   id                String       @id @default(uuid()) @db.Uuid
 
@@ -2234,6 +2263,8 @@ model Task {
 
   sectionId         String?      @db.Uuid
   parentTaskId      String?      @db.Uuid
+  sprintId          String?      @db.Uuid
+  storyPoints       Int?
 
   title             String
   description       String?
@@ -2262,6 +2293,7 @@ model Task {
 
   parentTask        Task? @relation("TaskHierarchy", fields: [parentTaskId], references: [id])
   subtasks          Task[] @relation("TaskHierarchy")
+  sprint            ProjectSprint? @relation(fields: [sprintId], references: [id], onDelete: SetNull)
 
   assignedTo        User? @relation("TaskAssignee", fields: [assignedToId], references: [id])
 
@@ -2275,6 +2307,9 @@ model Task {
   @@index([projectId])
   @@index([sectionId])
   @@index([parentTaskId])
+  @@index([companyId, projectId, sprintId])
+  @@index([companyId, projectId, updatedAt, id])
+  @@index([companyId, projectId, assignedToId, updatedAt, id], map: "tasks_tenant_project_assignee_updated_idx")
   @@index([assignedToId])
   @@index([status])
   @@index([priority])
@@ -2794,6 +2829,7 @@ model Defect {
   comments        DefectComment[]
   @@index([companyId])
   @@index([projectId, status])
+  @@index([companyId, projectId, updatedAt, id])
   @@index([assigneeId, status])
   @@index([severity])
   @@map("defects")

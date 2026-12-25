@@ -1,0 +1,69 @@
+import { z } from 'zod';
+import { prisma } from '../../../config/prisma.js';
+import { successResponse,errorResponse } from '../../../utils/response.js';
+import { getWorkspaceAccess } from '../workspace/access.js';
+import { boardMetrics } from '../workspace/board.js';
+import { blockedQuestion,extractAnswer,composeWithModel } from './rag.engine.js';
+import { reserveQuota } from './copilot.routes.js';
+const input=z.object({question:z.string().trim().min(3).max(1200),useExternal:z.boolean().default(false)}).strict();
+const enabled=()=>process.env.PROJECTHUB_RAG_EXTERNAL==='true'&&process.env.PROJECTHUB_AI_EXTERNAL==='true'&&Boolean(process.env.OPENAI_API_KEY);
+const date=v=>v?new Date(v).toISOString().slice(0,10):'not recorded';
+const documentText=v=>typeof v==='string'?v:typeof v?.content==='string'?v.content:typeof v?.content?.text==='string'?v.content.text:'';
+export async function collectEvidence(db,a){
+ const where={companyId:a.project.companyId,projectId:a.project.id};
+ const [tasks,defects,docs]=await Promise.all([
+  a.canReadTasks?db.task.findMany({where:a.taskWhere,select:{id:true,title:true,description:true,status:true,priority:true,dueDate:true,storyPoints:true},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:201}):[],
+  a.canReadQa?db.defect.findMany({where,select:{id:true,title:true,description:true,severity:true,status:true},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:101}):[],
+  a.canReadDocs?db.projectDocument.findMany({where:{...where,deletedAt:null,status:{in:['PUBLISHED','LOCKED']},publishedVersionId:{not:null}},select:{id:true,title:true,publishedVersionId:true},take:21}):[],
+ ]);
+ const versions=docs.length?await db.documentVersion.findMany({where:{companyId:where.companyId,id:{in:docs.slice(0,20).map(d=>d.publishedVersionId)},status:'PUBLISHED',document:{...where,deletedAt:null,status:{in:['PUBLISHED','LOCKED']}}},select:{id:true,documentId:true,versionNumber:true,compiledContent:true},take:20}):[];
+ const p=a.project, visible=tasks.slice(0,200),m=boardMetrics(visible);
+ const sampled=tasks.length>200||defects.length>100||docs.length>20;
+ const records=[{type:'project',id:p.id,title:p.name,text:'Project '+p.code+' stage '+p.stage+'; status '+p.status+'; target deadline '+date(p.targetEndDate)+'.'}];
+ if(a.canReadTasks)records.push({type:'metrics',id:p.id,title:'Task progress, overdue and blocked work',text:'Visible '+a.scope+' task snapshot: '+m.done+' of '+m.total+' non-cancelled tasks completed; '+m.blocked+' blocked; '+m.overdue+' overdue; '+m.completedPoints+' of '+m.points+' story points complete.'+(sampled?' Partial recent-record snapshot.':'')});
+ records.push(...visible.map(t=>({type:'task',id:t.id,title:t.title,text:'Task status '+t.status+'; priority '+t.priority+'; due date '+date(t.dueDate)+'. '+(t.description||'')})));
+ records.push(...defects.slice(0,100).map(d=>({type:'defect',id:d.id,title:d.title,text:'Defect status '+d.status+'; severity '+d.severity+'. '+d.description})));
+ for(const d of docs.slice(0,20)){
+   const v=versions.find(v=>v.id===d.publishedVersionId&&v.documentId===d.id);
+   if(v)records.push({type:'published-document',id:d.id,title:d.title+' v'+v.versionNumber,text:documentText(v.compiledContent)});
+ }
+ return {records,sampled};
+}
+export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reserveQuota,compose=composeWithModel}={}){
+ return async function(fastify){
+  const guard={preHandler:[fastify.authenticate]};
+  fastify.get('/:projectId/assistant/capabilities',guard,async(req,reply)=>{
+   const a=await access(db,req.user,req.params.projectId);
+   if(!a)return reply.code(404).send(errorResponse('NOT_FOUND','Project workspace unavailable'));
+   return successResponse({externalAvailable:enabled()&&a.canUseExternal,scope:a.scope,readOnly:true,referenceTypes:['project',...(a.canReadTasks?['task','metrics']:[]),...(a.canReadQa?['defect']:[]),...(a.canReadDocs?['published-document']:[])]});
+  });
+  fastify.post('/:projectId/assistant',guard,async(req,reply)=>{
+   const parsed=input.safeParse(req.body);
+   if(!parsed.success)return reply.code(400).send(errorResponse('INVALID_INPUT','Question required (3–1200 characters)'));
+   const a=await access(db,req.user,req.params.projectId);
+   if(!a)return reply.code(404).send(errorResponse('NOT_FOUND','Project workspace unavailable'));
+   const {question,useExternal}=parsed.data;
+   if(useExternal&&(!enabled()||!a.canUseExternal))return reply.code(403).send(errorResponse('AI_EXTERNAL_DISABLED','External model access not available to this role'));
+   if(blockedQuestion(question))return successResponse(extractAnswer(question,[]));
+   let request;
+   try{
+    await quota(db,a.project.companyId,req.user.id);
+    request=await db.aIRequest.create({data:{companyId:a.project.companyId,userId:req.user.id,projectId:a.project.id,provider:useExternal?'openai':'local',model:useExternal?(process.env.PROJECTHUB_AI_MODEL||'gpt-4o-mini'):'lexical-rag-v1',action:'rag_chat',status:'PROCESSING',startedAt:new Date()}});
+    const {records,sampled}=await collectEvidence(db,a);
+    let result=extractAnswer(question,records,{sampled});
+    if(useExternal&&result.grounded){
+      try{result=await compose({question,local:result,apiKey:process.env.OPENAI_API_KEY,model:process.env.PROJECTHUB_AI_MODEL||'gpt-4o-mini'})}
+      catch{result={...result,providerFallback:true}}
+    }
+    await db.aIRequest.update({where:{id:request.id},data:{status:'COMPLETED',completedAt:new Date(),...(result.providerFallback?{errorMessage:'Model unavailable; returned extractive evidence'}:{})}});
+    return successResponse({...result,requestId:request.id});
+   }catch(e){
+    if(e.statusCode===429)return reply.code(429).send(errorResponse('AI_QUOTA','Daily AI quota reached'));
+    if(request)await db.aIRequest.update({where:{id:request.id},data:{status:'FAILED',completedAt:new Date(),errorMessage:'Knowledge retrieval failed'}}).catch(()=>{});
+    req.log.warn('Project assistant unavailable');
+    return reply.code(503).send(errorResponse('AI_UNAVAILABLE','Project assistant unavailable. Please retry.'));
+   }
+  });
+ };
+}
+export default createRagRoutes();
