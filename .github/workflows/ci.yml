@@ -91,8 +91,6 @@ jobs:
       PROJECTHUB_RAG_EXTERNAL: "false"
       VITE_API_URL: http://127.0.0.1:5000/api/v1
       VITE_API_BASE_URL: http://127.0.0.1:5000/api/v1
-      ACCEPTANCE_FIXTURE: ${{ runner.temp }}/projecthub-ci-browser.json
-      ACCEPTANCE_LOAD_FIXTURE: ${{ runner.temp }}/projecthub-ci-load.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -122,6 +120,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export ACCEPTANCE_FIXTURE="$RUNNER_TEMP/projecthub-ci-browser.json"
+          export ACCEPTANCE_LOAD_FIXTURE="$RUNNER_TEMP/projecthub-ci-load.json"
           node backend/test/support/acceptance-server.mjs > "$RUNNER_TEMP/projecthub-api.log" 2>&1 &
           api_pid=$!
           (cd frontend && exec npm run preview -- --host 127.0.0.1 --port 4173) > "$RUNNER_TEMP/projecthub-ui.log" 2>&1 &
