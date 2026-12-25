@@ -19,7 +19,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U projecthub_user -d projecthub_db"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -63,3 +63,83 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+
+  workspace-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: projecthub_ci
+          POSTGRES_PASSWORD: isolated_ci_password
+          POSTGRES_DB: projecthub_acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U projecthub_ci -d projecthub_acceptance"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://projecthub_ci:isolated_ci_password@127.0.0.1:5432/projecthub_acceptance?schema=public
+      JWT_SECRET: isolated_test_only_acceptance_jwt_secret_2026
+      CORS_ORIGIN: http://127.0.0.1:4173
+      PROJECTHUB_CI_ACCEPTANCE: "true"
+      PROJECTHUB_AI_EXTERNAL: "false"
+      PROJECTHUB_RAG_EXTERNAL: "false"
+      VITE_API_URL: http://127.0.0.1:5000/api/v1
+      VITE_API_BASE_URL: http://127.0.0.1:5000/api/v1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Backend dependencies and isolated migration
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma generate
+          npx prisma migrate deploy
+      - name: Frontend build and Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false playwright@1.62.1
+          npx playwright install --with-deps chromium
+          npm run build
+      - uses: grafana/setup-k6-action@v1.3.0
+        with:
+          k6-version: '1.0.0'
+      - name: Real authenticated browser and 10-VU mixed API smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ACCEPTANCE_FIXTURE="$RUNNER_TEMP/projecthub-ci-browser.json"
+          export ACCEPTANCE_LOAD_FIXTURE="$RUNNER_TEMP/projecthub-ci-load.json"
+          node backend/test/support/acceptance-server.mjs > "$RUNNER_TEMP/projecthub-api.log" 2>&1 &
+          api_pid=$!
+          (cd frontend && exec npm run preview -- --host 127.0.0.1 --port 4173) > "$RUNNER_TEMP/projecthub-ui.log" 2>&1 &
+          ui_pid=$!
+          trap 'kill "$api_pid" "$ui_pid" 2>/dev/null || true; rm -f "$ACCEPTANCE_FIXTURE" "$ACCEPTANCE_LOAD_FIXTURE"' EXIT
+          ready=false
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5000/acceptance-health >/dev/null &&
+               curl -fsS http://127.0.0.1:4173/ >/dev/null &&
+               test -s "$ACCEPTANCE_FIXTURE" && test -s "$ACCEPTANCE_LOAD_FIXTURE"; then
+              ready=true
+              break
+            fi
+            if ! kill -0 "$api_pid" 2>/dev/null || ! kill -0 "$ui_pid" 2>/dev/null; then
+              echo "Acceptance service stopped before readiness"; exit 1
+            fi
+            sleep 1
+          done
+          test "$ready" = true
+          node frontend/test/workspace.browser.mjs
+          BASE_URL=http://127.0.0.1:5000 FIXTURE_FILE="$ACCEPTANCE_LOAD_FIXTURE" PROJECTHUB_LOAD_ACK=AUTHORIZED_STAGING_ONLY PROFILE=smoke VUS=10 DURATION=30s ENABLE_WRITES=true FORCE_REFRESH_ON_FIRST=true k6 run scripts/load/workspace-read.k6.js
