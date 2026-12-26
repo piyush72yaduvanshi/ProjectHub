@@ -19,6 +19,7 @@ const {env}=await import('../../src/config/env.js');
 if(env.MINIO_ENDPOINT!=='127.0.0.1'||env.MINIO_PORT!==18333)throw Error('Acceptance requires dedicated loopback S3 fixture');
 let storageReady=false;for(let i=0;i<45;i++){try{await minioClient.listBuckets();storageReady=true;break}catch{await new Promise(r=>setTimeout(r,1000))}}
 if(!storageReady)throw Error('Acceptance object storage unavailable');
+if(!await minioClient.bucketExists(env.MINIO_BUCKET_DOCS))await minioClient.makeBucket(env.MINIO_BUCKET_DOCS,'us-east-1');
 const {default:authPlugin}=await import('../../src/plugins/auth.js');
 const {default:corsPlugin}=await import('../../src/plugins/cors.js');
 const {default:authRoutes}=await import('../../src/module/tenant/auth/auth.routes.js');
