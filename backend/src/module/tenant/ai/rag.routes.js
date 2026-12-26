@@ -6,8 +6,9 @@ import { boardMetrics } from '../workspace/board.js';
 import { blockedQuestion,extractAnswer,composeWithModel } from './rag.engine.js';
 import { semanticAnswer } from './semantic.engine.js';
 import {indexedSemanticAnswer,clearVectorCache} from './vector-cache.js';
-import {corpusStatus,indexCorpusBatch,searchCorpus,makeCorpus,validateCurrentCitations} from './corpus.engine.js';
-import { reserveQuota } from './copilot.routes.js';
+import {collectCorpusPages} from './corpus-pages.js';
+import {pagedCorpusStatus,indexPagedCorpusBatch,searchPagedCorpus,validatePagedCitations} from './paged-corpus.engine.js';
+import { reserveQuota,reserveCorpusQuota } from './copilot.routes.js';
 const input=z.object({question:z.string().trim().min(3).max(1200),useExternal:z.boolean().default(false),useSemantic:z.boolean().default(false),usePersistent:z.boolean().default(false),useCorpus:z.boolean().default(false)}).strict();
 const enabled=()=>process.env.PROJECTHUB_RAG_EXTERNAL==='true'&&process.env.PROJECTHUB_AI_EXTERNAL==='true'&&Boolean(process.env.OPENAI_API_KEY);
 const semanticEnabled=()=>enabled()&&process.env.PROJECTHUB_RAG_EMBEDDINGS==='true';
@@ -16,8 +17,8 @@ const corpusEnabled=()=>persistentEnabled()&&process.env.PROJECTHUB_RAG_CORPUS==
 const corpusConsent=z.object({consent:z.literal(true)}).strict();
 const date=v=>v?new Date(v).toISOString().slice(0,10):'not recorded';
 const documentText=v=>typeof v==='string'?v:typeof v?.content==='string'?v.content:typeof v?.content?.text==='string'?v.content.text:'';
-export async function collectEvidence(db,a,{fullCorpus=false}={}){
- const limits=fullCorpus?[500,500,500,500,500,500,500]:[200,100,20,50,30,30,30];
+export async function collectEvidence(db,a){
+ const limits=[200,100,20,50,30,30,30];
  const [taskLimit,defectLimit,docLimit,designLimit,epicLimit,releaseLimit,runLimit]=limits;
  const where={companyId:a.project.companyId,projectId:a.project.id};
  const [tasks,defects,docs,designs,epics,releases,runs]=await Promise.all([
@@ -44,9 +45,9 @@ export async function collectEvidence(db,a,{fullCorpus=false}={}){
    const v=versions.find(v=>v.id===d.publishedVersionId&&v.documentId===d.id);
    if(v)records.push({type:'published-document',id:d.id,title:d.title+' v'+v.versionNumber,text:documentText(v.compiledContent)});
  }
- return {records,sampled:sampled||(fullCorpus&&versions.length!==docs.length)};
+ return {records,sampled};
 }
-export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reserveQuota,compose=composeWithModel,semantic=semanticAnswer,indexed=indexedSemanticAnswer,corpus={status:corpusStatus,index:indexCorpusBatch,search:searchCorpus}}={}){
+export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reserveQuota,corpusQuota=reserveCorpusQuota,compose=composeWithModel,semantic=semanticAnswer,indexed=indexedSemanticAnswer,corpus={status:pagedCorpusStatus,index:indexPagedCorpusBatch,search:searchPagedCorpus}}={}){
  return async function(fastify){
   const guard={preHandler:[fastify.authenticate]};
   fastify.get('/:projectId/assistant/capabilities',guard,async(req,reply)=>{
@@ -64,7 +65,12 @@ export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reser
   const corpusContext=async(req)=>{
    const a=await access(db,req.user,req.params.projectId);
    if(!a||!corpusEnabled()||!a.canUseExternal||a.scope!=='project')throw Object.assign(Error('Corpus access unavailable'),{statusCode:404});
-   return {scope:{companyId:a.project.companyId,projectId:a.project.id,actorId:req.user.id},sources:makeCorpus(await collectEvidence(db,a,{fullCorpus:true}))};
+   const scope={companyId:a.project.companyId,projectId:a.project.id,actorId:req.user.id},now=new Date();
+   return {scope,pages:async function*(client){
+    const fresh=await access(client,req.user,req.params.projectId);
+    if(!fresh||!corpusEnabled()||!fresh.canUseExternal||fresh.scope!=='project'||fresh.project.id!==scope.projectId||fresh.project.companyId!==scope.companyId)throw Object.assign(Error('Corpus access unavailable'),{statusCode:404});
+    yield* collectCorpusPages(client,fresh,{now});
+   }};
   };
   const corpusError=(req,reply,e)=>{
    if([400,404,409,413,429].includes(e.statusCode))return reply.code(e.statusCode).send(errorResponse('AI_CORPUS_UNAVAILABLE',e.message));
@@ -72,7 +78,7 @@ export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reser
    return reply.code(503).send(errorResponse('AI_CORPUS_UNAVAILABLE','Corpus storage or provider unavailable'));
   };
   fastify.get('/:projectId/assistant/corpus',guard,async(req,reply)=>{
-   try{const ctx=await corpusContext(req);return successResponse(await corpus.status(db,ctx.scope,ctx.sources))}
+   try{const ctx=await corpusContext(req);return successResponse(await corpus.status(db,ctx))}
    catch(e){return corpusError(req,reply,e)}
   });
   fastify.post('/:projectId/assistant/corpus/index',guard,async(req,reply)=>{
@@ -80,9 +86,9 @@ export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reser
    let request;
    try{
     const ctx=await corpusContext(req);
-    await quota(db,ctx.scope.companyId,ctx.scope.actorId);
+    await corpusQuota(db,ctx.scope.companyId,ctx.scope.actorId);
     request=await db.aIRequest.create({data:{companyId:ctx.scope.companyId,userId:ctx.scope.actorId,projectId:ctx.scope.projectId,provider:'openai',model:'text-embedding-3-small',action:'rag_corpus_index',status:'PROCESSING',startedAt:new Date()}});
-    const result=await corpus.index(db,ctx.scope,ctx.sources,{apiKey:process.env.OPENAI_API_KEY,refresh:()=>corpusContext(req)});
+    const result=await corpus.index(db,ctx,{apiKey:process.env.OPENAI_API_KEY,refresh:()=>corpusContext(req)});
     await db.aIRequest.update({where:{id:request.id},data:{status:'COMPLETED',completedAt:new Date()}});
     return successResponse(result);
    }catch(e){if(request)await db.aIRequest.update({where:{id:request.id},data:{status:'FAILED',completedAt:new Date(),errorMessage:'Corpus indexing failed'}}).catch(()=>{});return corpusError(req,reply,e)}
@@ -104,11 +110,12 @@ export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reser
     request=await db.aIRequest.create({data:{companyId:a.project.companyId,userId:req.user.id,projectId:a.project.id,provider:useExternal?'openai':'local',model:useExternal?(process.env.PROJECTHUB_AI_MODEL||'gpt-4o-mini'):'lexical-rag-v1',action:'rag_chat',status:'PROCESSING',startedAt:new Date()}});
     if(useCorpus){
      const ctx=await corpusContext(req);
-     let result=await corpus.search(db,ctx.scope,question,ctx.sources,{apiKey:process.env.OPENAI_API_KEY,refresh:()=>corpusContext(req)});
-     validateCurrentCitations(result,ctx.sources,(await corpusContext(req)).sources);
+     let result=await corpus.search(db,ctx,question,{apiKey:process.env.OPENAI_API_KEY,refresh:()=>corpusContext(req)});
+     const original=result;
+     await validatePagedCitations(db,await corpusContext(req),result,original);
      if(result.grounded){try{result=await compose({question,local:result,apiKey:process.env.OPENAI_API_KEY,model:process.env.PROJECTHUB_AI_MODEL||'gpt-4o-mini'})}catch{result={...result,providerFallback:true}}}
      const live=await corpusContext(req);
-     validateCurrentCitations(result,ctx.sources,live.sources);
+     await validatePagedCitations(db,live,result,original);
      await db.aIRequest.update({where:{id:request.id},data:{status:'COMPLETED',completedAt:new Date()}});
      return successResponse({...result,requestId:request.id});
     }

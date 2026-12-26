@@ -16,10 +16,10 @@ async function ownedProject(db,user,id,access) {
     select:{id:true,companyId:true,name:true,code:true,description:true,stage:true,status:true,targetEndDate:true}});
   return project?{...project,canReadTasks:a.canReadTasks,canReadQa:a.canReadQa}:null;
 }
-export async function reserveQuota(db,companyId,userId) {
+async function reserveBudget(db,companyId,userId,{metricPrefix,userLimit,tenantLimit}) {
   const now=new Date(),windowStart=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate())),windowEnd=new Date(+windowStart+86400000);
   return db.$transaction(async tx=>{
-    for(const [metric,limit] of [['copilot:tenant',100n],['copilot:user:'+userId,25n]]){
+    for(const [metric,limit] of [[metricPrefix+':tenant',BigInt(tenantLimit)],[metricPrefix+':user:'+userId,BigInt(userLimit)]]){
       const key={companyId,metric,windowStart};
       await tx.aIRateLimit.upsert({where:{companyId_metric_windowStart:key},create:{...key,windowEnd,limitValue:limit,currentValue:0n},update:{}});
       const result=await tx.aIRateLimit.updateMany({where:{...key,currentValue:{lt:limit}},data:{currentValue:{increment:1n}}});
@@ -27,6 +27,17 @@ export async function reserveQuota(db,companyId,userId) {
     }
   });
 }
+export function reserveQuota(db,companyId,userId){
+ return reserveBudget(db,companyId,userId,{metricPrefix:'copilot',userLimit:25,tenantLimit:100});
+}
+// Separate, deliberately configurable embedding-batch budget. Never remove spending limits.
+export function corpusBudget(env=process.env){
+ const bounded=(name,fallback,max)=>{const value=env[name]??String(fallback);if(!/^\d+$/.test(value)||!Number.isSafeInteger(Number(value))||Number(value)<1||Number(value)>max)throw Error('Invalid corpus budget configuration');return Number(value)};
+ const userLimit=bounded('PROJECTHUB_RAG_CORPUS_USER_DAILY_BATCHES',25,2048),tenantLimit=bounded('PROJECTHUB_RAG_CORPUS_TENANT_DAILY_BATCHES',100,8192);
+ if(tenantLimit<userLimit)throw Error('Invalid corpus tenant budget');
+ return {metricPrefix:'rag-corpus',userLimit,tenantLimit};
+}
+export function reserveCorpusQuota(db,companyId,userId){return reserveBudget(db,companyId,userId,corpusBudget())}
 export function createCopilotRoutes({db=prisma,permission=requireTenantPermission,generate=generateDraft,access=getWorkspaceAccess}={}) {
  return async function(fastify) {
   const guard=[fastify.authenticate,permission('projects.read')];

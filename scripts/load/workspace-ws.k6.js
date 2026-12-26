@@ -23,15 +23,15 @@ const accounts=new SharedArray('private websocket synthetic sessions',()=>{
  if(f.schemaVersion!==1||f.baseUrl!==origin||!Array.isArray(f.accounts)||f.accounts.length<vus||!Number.isFinite(Date.parse(f.expiresAt))||Date.parse(f.expiresAt)<=Date.now())throw Error('Expired/invalid or wrong-target fixture');
  const tokens=new Set();
  for(const a of f.accounts.slice(0,vus)){
-   if(!a.accessToken||!a.refreshToken||!Number.isFinite(Date.parse(a.accessExpiresAt))||tokens.has(a.refreshToken))throw Error('Distinct rotating fixture sessions required');
+   if(!a.accessToken||!a.refreshToken||!a.projectId||!a.deniedProjectId||a.projectId===a.deniedProjectId||!Number.isFinite(Date.parse(a.accessExpiresAt))||tokens.has(a.refreshToken))throw Error('Distinct rotating fixture sessions required');
    tokens.add(a.refreshToken);
  }
  return f.accounts;
 });
-const handshakes=new Rate('ws_authenticated'),refreshOk=new Rate('ws_refresh_ok');
+const handshakes=new Rate('ws_authenticated'),refreshOk=new Rate('ws_refresh_ok'),isolation=new Rate('ws_isolation_ok');
 let credentials;
 const target=origin.replace(/^http/,'ws');
-export const options={maxRedirects:0,systemTags:['status','method','name','scenario','check','error_code','expected_response','group'],scenarios:{connections:profile==='smoke'?{executor:'constant-vus',vus,duration:'15s'}:{executor:'ramping-vus',startVUs:0,stages:[{duration:'5m',target:Math.ceil(vus/10)},{duration:'10m',target:Math.ceil(vus/2)},{duration:'10m',target:vus},{duration:__ENV.HOLD||'30m',target:vus},{duration:'5m',target:0}],gracefulRampDown:'10s'}},thresholds:{ws_authenticated:['rate>0.995'],checks:['rate>0.995']}};
+export const options={maxRedirects:0,systemTags:['status','method','name','scenario','check','error_code','expected_response','group'],scenarios:{connections:profile==='smoke'?{executor:'constant-vus',vus,duration:'15s'}:{executor:'ramping-vus',startVUs:0,stages:[{duration:'5m',target:Math.ceil(vus/10)},{duration:'10m',target:Math.ceil(vus/2)},{duration:'10m',target:vus},{duration:__ENV.HOLD||'30m',target:vus},{duration:'5m',target:0}],gracefulRampDown:'10s'}},thresholds:{ws_authenticated:['rate>0.995'],ws_isolation_ok:['rate==1'],checks:['rate>0.995']}};
 export default function(){
  const actor=accounts[exec.vu.idInTest-1];
  if(!actor){exec.test.abort('Missing fixture for VU identity');return}
@@ -43,6 +43,13 @@ export default function(){
    refreshOk.add(ok);check(r,{'WS session refreshed':()=>ok});
    if(!ok){exec.test.abort('WS session refresh failed');return}
    credentials={access:data.accessToken,refresh:data.refreshToken,expiry:Date.now()+14*60_000-Math.random()*60_000};
+ }
+ if(exec.vu.iterationInScenario===0){
+   const denied=http.get(origin+'/api/v1/tenant/workspaces/'+actor.deniedProjectId,{headers:{Authorization:'Bearer '+credentials.access},tags:{name:'ws-isolation-probe'},responseCallback:http.expectedStatuses(403,404)});
+   let data;try{data=denied.json()?.data}catch{}
+   const secure=[403,404].includes(denied.status)&&!data?.project;
+   isolation.add(secure);check(denied,{'foreign tenant denied before WS':()=>secure});
+   if(!secure){exec.test.abort('WS tenant isolation probe failed');return}
  }
  let connected=false;
  // Authorization header is accepted by the real WS hub; don't put tokens in URLs/metric labels.

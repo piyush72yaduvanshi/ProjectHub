@@ -1,0 +1,30 @@
+name: Approved synthetic AI-provider verification
+on:
+  workflow_dispatch:
+    inputs:
+      approval:
+        description: 'Enter SYNTHETIC_PROVIDER_CALL_APPROVED only after authorizing provider cost'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && inputs.approval == 'SYNTHETIC_PROVIDER_CALL_APPROVED'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Configure this protected environment and required reviewers in repository settings.
+    environment: projecthub-provider-smoke
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify synthetic embedding and cited response
+        working-directory: backend
+        env:
+          OPENAI_API_KEY: ${{ secrets.PROJECTHUB_PROVIDER_SMOKE_KEY }}
+          PROJECTHUB_PROVIDER_SMOKE_ACK: SYNTHETIC_PROVIDER_CALL_APPROVED
+        run: node scripts/verify-ai-provider.mjs

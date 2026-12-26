@@ -43,7 +43,7 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npx prisma migrate status
       - run: node --test tests/*.test.js
-      - run: node --test test/storage-adapter.test.js
+      - run: node --test test/storage-adapter.test.js test/swagger-assets.test.js
       - run: npm run test:copilot
       - run: npm run test:workspace
         env:
@@ -287,7 +287,7 @@ jobs:
         run: |
           docker run --rm -i --network host postgres:16-alpine psql "${DATABASE_URL%\?schema=public}" -v ON_ERROR_STOP=1 < prisma/optional/rag-vector.sql
           docker run --rm -i --network host postgres:16-alpine psql "${DATABASE_URL%\?schema=public}" -v ON_ERROR_STOP=1 < prisma/optional/rag-corpus.sql
-      - run: node --test test/workspace.vector.test.js test/workspace.corpus.test.js
+      - run: node --test test/workspace.vector.test.js test/workspace.corpus.test.js test/workspace.paged-corpus.test.js
 
   launch-qualification:
     runs-on: ubuntu-latest
@@ -300,6 +300,6 @@ jobs:
         with:
           node-version: '22'
       - name: Offline 100k fixture qualification, telemetry gate and deployment rendering
-        run: node --test scripts/load/qualification.test.mjs deploy/render-release.test.mjs scripts/security/dependency-audit.test.mjs
+        run: node --test scripts/load/qualification.test.mjs deploy/render-release.test.mjs scripts/security/dependency-audit.test.mjs scripts/release/launch-gate.test.mjs
       - name: Runtime dependency advisory gate
         run: node scripts/security/dependency-audit.mjs
