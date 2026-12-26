@@ -1,3 +1,5 @@
+import capacityRoutes from './module/tenant/workspace/capacity.routes.js';
+import clientDeliveryRoutes from './module/tenant/workspace/client-delivery.routes.js';
 import tenantAdvancedRoutes from './module/tenant/workspace/advanced.routes.js';
 import {createGitHubReceiver,createGitHubActivity} from './module/tenant/integrations/github.routes.js';
 import tenantWorkLogRoutes from './module/tenant/workspace/worklogs.routes.js';
@@ -120,6 +122,8 @@ await fastify.register(tenantBillingRoutes, { prefix: '/api/v1/tenant/billing' }
 await fastify.register(tenantFinanceRoutes,{prefix:'/api/v1/tenant/finance'});
 await fastify.register(tenantDeliveryRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantWorkLogRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await fastify.register(capacityRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await fastify.register(clientDeliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(tenantAdvancedRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(createGitHubActivity(),{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(createGitHubReceiver(),{prefix:'/api/v1/webhooks/github'});

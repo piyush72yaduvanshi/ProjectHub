@@ -246,6 +246,8 @@ export const customerPortalApi = {
   getProject: (token,id)=>customerApi.get('/customer/projects/'+id,{headers:{Authorization:'Bearer '+token}}),
   replyTicket: (token,id,body)=>customerApi.post('/customer/tickets/'+id+'/comments',{body},{headers:{Authorization:'Bearer '+token}}),
   listInvoices: token=>customerApi.get('/customer/invoices',{headers:{Authorization:'Bearer '+token}}),
+  delivery:(token,id)=>customerApi.get('/customer/projects/'+id+'/delivery',{headers:{Authorization:'Bearer '+token}}),
+  downloadResource:(token,id,resourceId)=>customerApi.get('/customer/projects/'+id+'/delivery/resources/'+resourceId+'/download',{headers:{Authorization:'Bearer '+token},responseType:'blob'}),
   listProjects: (custToken) =>
     customerApi.get('/customer/projects', { headers: { Authorization: `Bearer ${custToken}` } }),
   listQuotations: (custToken) =>
@@ -309,4 +311,16 @@ export const tenantAdvancedService={
  get:(id,kind)=>api.get('/tenant/workspaces/'+id+'/'+kind),
  create:(id,kind,data)=>api.post('/tenant/workspaces/'+id+'/'+kind,data),
  decide:(id,kind,entryId,data)=>api.patch('/tenant/workspaces/'+id+'/'+kind+'/'+entryId,data)
+};
+
+export const tenantCapacityService={
+ get:(projectId,sprintId)=>api.get('/tenant/workspaces/'+projectId+'/sprints/'+sprintId+'/capacity'),
+ save:(projectId,sprintId,data)=>api.put('/tenant/workspaces/'+projectId+'/sprints/'+sprintId+'/capacity',data)
+};
+export const tenantClientDeliveryService={
+ get:id=>api.get('/tenant/workspaces/'+id+'/client-delivery'),
+ share:(id,data)=>api.post('/tenant/workspaces/'+id+'/client-delivery/resources',data),
+ revoke:(id,resourceId)=>api.delete('/tenant/workspaces/'+id+'/client-delivery/resources/'+resourceId),
+ meeting:(id,data)=>api.post('/tenant/workspaces/'+id+'/client-delivery/meetings',data),
+ cancel:(id,meetingId,data)=>api.patch('/tenant/workspaces/'+id+'/client-delivery/meetings/'+meetingId+'/cancel',data),
 };

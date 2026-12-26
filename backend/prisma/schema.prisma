@@ -823,6 +823,7 @@ model User {
   filesUploaded                FileAsset[]                  @relation("FileUploader")
   fileVersionsUploaded         FileVersion[]                @relation("FileVersionUploader")
 
+  sprintCapacity SprintCapacity[]
   tasksAssigned                Task[]                       @relation("TaskAssignee")
   tasksCreated                 Task[]                       @relation("TaskCreator")
 
@@ -1347,6 +1348,9 @@ model Client {
   quotations  Quotation[]
 
   projectLedgerEntries ProjectLedgerEntry[]
+  sharedResources ProjectClientResource[]
+  sharedMeetings ProjectClientMeeting[]
+  @@unique([companyId,id],map:"clients_tenant_identity_key")
 
   @@index([companyId])
   @@index([companyId, name])
@@ -1497,6 +1501,8 @@ model Project {
   learningGoals ProjectLearningGoal[]
   designTokens ProjectDesignToken[]
   githubEvents ProjectGitHubEvent[]
+  clientResources ProjectClientResource[]
+  clientMeetings ProjectClientMeeting[]
   stagingItems     StagingItem[]
   queries          Query[]
   conflicts        Conflict[]
@@ -2216,6 +2222,8 @@ model FileAsset {
   uploadedBy User @relation("FileUploader", fields: [uploadedById], references: [id])
 
   versions        FileVersion[]
+  customerShares ProjectClientResource[]
+  @@unique([companyId,id],map:"files_tenant_identity_key")
   taskAttachments TaskAttachment[]
   chatAttachments ChatMessageAttachment[]
   testEvidence    TestEvidence[]
@@ -2279,6 +2287,9 @@ model ProjectSprint {
   company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks       Task[]
+  capacity SprintCapacity[]
+
+  @@unique([companyId,projectId,id],map:"sprints_tenant_project_identity_key")
 
   @@index([companyId, projectId, status])
   @@map("project_sprints")
@@ -4208,4 +4219,57 @@ model ProjectGitHubEvent {
   @@unique([hookId,payloadDigest])
   @@index([companyId,projectId,providerAt])
   @@map("project_github_events")
+}
+
+
+model SprintCapacity {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  sprintId String @db.Uuid
+  userId String @db.Uuid
+  availableMinutes Int
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+  sprint ProjectSprint @relation(fields:[companyId,projectId,sprintId],references:[companyId,projectId,id],onDelete:Cascade)
+  user User @relation(fields:[userId],references:[id])
+  @@unique([companyId,projectId,sprintId,userId],map:"sprint_capacity_member_key")
+  @@map("sprint_capacity")
+}
+
+model ProjectClientResource {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  clientId String @db.Uuid
+  fileId String @db.Uuid
+  sharedById String @db.Uuid
+  label String @db.VarChar(160)
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  project Project @relation(fields:[companyId,projectId],references:[companyId,id],onDelete:Cascade)
+  client Client @relation(fields:[companyId,clientId],references:[companyId,id])
+  file FileAsset @relation(fields:[companyId,fileId],references:[companyId,id])
+  @@index([companyId,projectId,clientId,revokedAt],map:"client_resource_scope_idx")
+  @@map("project_client_resources")
+}
+
+model ProjectClientMeeting {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  clientId String @db.Uuid
+  createdById String @db.Uuid
+  title String @db.VarChar(160)
+  agenda String @db.VarChar(2000)
+  startsAt DateTime
+  endsAt DateTime
+  joinUrl String? @db.VarChar(1000)
+  cancelledAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project Project @relation(fields:[companyId,projectId],references:[companyId,id],onDelete:Cascade)
+  client Client @relation(fields:[companyId,clientId],references:[companyId,id])
+  @@index([companyId,projectId,clientId,startsAt],map:"client_meeting_scope_idx")
+  @@map("project_client_meetings")
 }

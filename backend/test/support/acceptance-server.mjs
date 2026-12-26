@@ -14,12 +14,20 @@ process.env.PROJECTHUB_AI_EXTERNAL='false';
 process.env.PROJECTHUB_RAG_EXTERNAL='false';
 const {prisma:db}=await import('../../src/config/prisma.js');
 const {redis}=await import('../../src/config/redis.js');
+const {minioClient}=await import('../../src/config/minio.js');
+const {env}=await import('../../src/config/env.js');
+if(env.MINIO_ENDPOINT!=='127.0.0.1'||env.MINIO_PORT!==18333)throw Error('Acceptance requires dedicated loopback S3 fixture');
+let storageReady=false;for(let i=0;i<45;i++){try{await minioClient.listBuckets();storageReady=true;break}catch{await new Promise(r=>setTimeout(r,1000))}}
+if(!storageReady)throw Error('Acceptance object storage unavailable');
+if(!await minioClient.bucketExists(env.MINIO_BUCKET_DOCS))await minioClient.makeBucket(env.MINIO_BUCKET_DOCS,'us-east-1');
 const {default:authPlugin}=await import('../../src/plugins/auth.js');
 const {default:corsPlugin}=await import('../../src/plugins/cors.js');
 const {default:authRoutes}=await import('../../src/module/tenant/auth/auth.routes.js');
 const {default:deliveryRoutes}=await import('../../src/module/tenant/workspace/delivery.routes.js');
 const {default:designRoutes}=await import('../../src/module/tenant/design/design.routes.js');
 const {default:qaRoutes}=await import('../../src/module/tenant/qa/qa.routes.js');
+const {default:capacityRoutes}=await import('../../src/module/tenant/workspace/capacity.routes.js');
+const {default:clientDeliveryRoutes}=await import('../../src/module/tenant/workspace/client-delivery.routes.js');
 const {default:advancedRoutes}=await import('../../src/module/tenant/workspace/advanced.routes.js');
 const {createGitHubReceiver,createGitHubActivity}=await import('../../src/module/tenant/integrations/github.routes.js');
 const {default:workLogRoutes}=await import('../../src/module/tenant/workspace/worklogs.routes.js');
@@ -62,6 +70,8 @@ async function seedTenant(label,users=5){
  const quote=await db.quotation.create({data:{companyId:c.id,clientId:client.id,quotationNo:'QUOTE-'+label+'-'+suffix,title:'Acceptance proposal '+label,status:'SUBMITTED',subtotal:100,tax:0,total:100,preparedById:owner.id,validUntil:new Date(Date.now()+86400000)}});
  const project=await db.project.create({data:{companyId:c.id,clientId:client.id,name:'Acceptance Project '+label,code:'ACCEPT-'+label+'-'+suffix,description:'Synthetic acceptance project',ownerId:owner.id,createdById:owner.id,priority:1,stage:'EXECUTION'}});
  await db.projectMember.create({data:{companyId:c.id,projectId:project.id,userId:viewer.id,access:'VIEW'}});
+ const fixtureFile=await db.fileAsset.create({data:{companyId:c.id,uploadedById:owner.id,originalName:'acceptance-shared.txt',storageKey:c.id+'/acceptance-shared-'+suffix,mimeType:'text/plain',kind:'DOCUMENT',sizeBytes:18n}});
+ await minioClient.putObject(env.MINIO_BUCKET_DOCS,fixtureFile.storageKey,Buffer.from('synthetic resource'),18,{'Content-Type':'text/plain'});
  const marker='RAG-evidence-'+label+'-'+suffix;
  const task=await db.task.create({data:{companyId:c.id,projectId:project.id,title:'Login regression '+label,description:marker,createdById:owner.id,assignedToId:owner.id,priority:'HIGH'}});
  // Build distinct load identities and tasks; no production user or document is involved.
@@ -71,7 +81,7 @@ async function seedTenant(label,users=5){
    const {accessToken,refreshToken}=await loginTenantUser(actor.email,password);
    loadActors.push({accessToken,refreshToken,accessExpiresAt:new Date(Date.now()+14*60_000).toISOString(),projectId:project.id,taskId:writeTask.id,tenant:label});
  }
- admins.push({email:owner.email,password,projectId:project.id,projectName:project.name,taskId:task.id,marker});
+ admins.push({email:owner.email,password,projectId:project.id,projectName:project.name,taskId:task.id,marker,userId:owner.id,fileId:fixtureFile.id});
  viewers.push({email:viewer.email,password,projectId:project.id});
  bdes.push({email:bde.email,password,leadId:lead.id,leadTitle:lead.title});
  customers.push({email:customerEmail,password,projectId:project.id,projectName:project.name,quoteId:quote.id});
@@ -89,6 +99,8 @@ await app.register(qaRoutes,{prefix:'/api/v1/tenant'});
 await app.register(deliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(workspaceRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(workLogRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await app.register(capacityRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await app.register(clientDeliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(advancedRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(createGitHubActivity({hooks:()=>[hook]}),{prefix:'/api/v1/tenant/workspaces'});
 await app.register(createGitHubReceiver({hooks:()=>[hook]}),{prefix:'/api/v1/webhooks/github'});

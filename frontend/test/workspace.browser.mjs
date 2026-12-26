@@ -83,6 +83,17 @@ try{
  await page.getByRole('button',{name:'Send question',exact:true}).click();
  await page.getByTestId('assistant-response').last().getByText('Restricted request',{exact:true}).waitFor();
  assert.equal(await page.getByText('Permit sending sanitized evidence',{exact:false}).count(),0);
+ // Capacity plan is live, explicit, and protected against stale writes.
+ const capacity=board(owner)+'/sprints/'+created.sprintId+'/capacity';
+ const planPayload={userId:owner.userId,availableMinutes:60,expectedUpdatedAt:null};
+ assert.equal((await request(page,capacity,'PUT',planPayload)).status(),200);
+ assert.equal((await request(page,capacity,'PUT',planPayload)).status(),409);
+ const cap=(await (await request(page,capacity)).json()).data;
+ assert.equal(cap.members.find(m=>m.userId===owner.userId).availableMinutes,60);
+ assert.equal(cap.unallocated.estimatedMinutes,90);
+ await page.getByRole('button',{name:'Capacity planning',exact:true}).click();
+ await page.getByRole('heading',{name:'Sprint capacity planning'}).waitFor();
+ await page.getByText('Unallocated estimates',{exact:true}).waitFor();
  // Completing active sprint must return unfinished tasks to backlog.
  await page.getByRole('button',{name:'Sprints',exact:true}).click();
  page.once('dialog',dialog=>dialog.accept());
@@ -146,6 +157,15 @@ try{
  assert.equal((await request(finance.page,api+'/tenant/finance/','POST',{...invoiceBody,requestId:randomUUID(),projectId:accounts[1].projectId})).status(),404);
  await finance.ctx.close();
  // Customer access is a separate identity/session and must never accept a tenant token.
+ const shareAdmin=await newPage(owner,'/workspace/projects/'+owner.projectId+'/agile');
+ const sharePath=board(owner)+'/client-delivery';
+ assert.equal((await request(shareAdmin.page,sharePath+'/resources','POST',{fileId:foreign.fileId,label:'Foreign file'})).status(),404);
+ const sharedResponse=await request(shareAdmin.page,sharePath+'/resources','POST',{fileId:owner.fileId,label:'Client acceptance file'});
+ assert.equal(sharedResponse.status(),201,await sharedResponse.text());const shared=(await sharedResponse.json()).data.resource;
+ assert.equal((await request(shareAdmin.page,sharePath+'/resources','POST',{fileId:owner.fileId,label:'Duplicate file'})).status(),409);
+ const mPayload={title:'Client delivery demo',agenda:'Customer-facing update',startsAt:new Date(Date.now()+86400000).toISOString(),endsAt:new Date(Date.now()+90000000).toISOString(),joinUrl:'https://example.invalid/demo'};
+ const meetingResponse=await request(shareAdmin.page,sharePath+'/meetings','POST',mPayload);assert.equal(meetingResponse.status(),201,await meetingResponse.text());const clientMeeting=(await meetingResponse.json()).data.meeting;
+ await shareAdmin.page.getByRole('button',{name:'Client delivery',exact:true}).click();await shareAdmin.page.getByText('Client acceptance file',{exact:true}).waitFor();
  const customerContext=await browser.newContext(),customerPage=await customerContext.newPage();
  customerPage.setDefaultTimeout(20000);
  await customerPage.goto(base+'/customer');
@@ -162,6 +182,20 @@ try{
  assert.equal((await customerPage.request.post(api+'/customer/tickets',{headers:custHeaders,data:{subject:'Invalid project',description:'Foreign project',projectId:customers[1].projectId}})).status(),404);
  assert.equal((await customerPage.request.post(api+'/customer/quotations/'+customers[0].quoteId+'/respond',{headers:custHeaders,data:{decision:'APPROVED'}})).status(),200);
  assert.equal((await customerPage.request.post(api+'/customer/quotations/'+customers[0].quoteId+'/respond',{headers:custHeaders,data:{decision:'REJECTED'}})).status(),409);
+ const customerDelivery=api+'/customer/projects/'+owner.projectId+'/delivery';
+ const customerDeliveryResponse=await customerPage.request.get(customerDelivery,{headers:custHeaders}); assert.equal(customerDeliveryResponse.status(),200);
+ const clientDelivery=(await customerDeliveryResponse.json()).data;assert.equal(clientDelivery.resources[0].id,shared.id);assert.equal(clientDelivery.meetings[0].id,clientMeeting.id);
+ assert.equal((await customerPage.request.get(api+'/customer/projects/'+foreign.projectId+'/delivery',{headers:custHeaders})).status(),404);
+ const dl=customerDelivery+'/resources/'+shared.id+'/download';
+ const resourceDownload=await customerPage.request.get(dl,{headers:custHeaders});assert.equal(resourceDownload.status(),200);assert.equal(await resourceDownload.text(),'synthetic resource');assert.equal(resourceDownload.headers()['cache-control'],'private, no-store');
+ await customerPage.getByRole('button',{name:customers[0].projectName,exact:false}).click();
+ await customerPage.getByText('Client acceptance file',{exact:true}).waitFor();await customerPage.getByText('Client delivery demo',{exact:true}).waitFor();
+ assert.equal((await request(shareAdmin.page,sharePath+'/resources/'+shared.id,'DELETE')).status(),200);
+ assert.equal((await customerPage.request.get(dl,{headers:custHeaders})).status(),404);
+ assert.equal((await request(shareAdmin.page,sharePath+'/meetings/'+clientMeeting.id+'/cancel','PATCH',{expectedUpdatedAt:clientMeeting.updatedAt})).status(),200);
+ assert.equal((await request(shareAdmin.page,sharePath+'/meetings/'+clientMeeting.id+'/cancel','PATCH',{expectedUpdatedAt:clientMeeting.updatedAt})).status(),409);
+ const cleared=(await (await customerPage.request.get(customerDelivery,{headers:custHeaders})).json()).data;assert.equal(cleared.resources.length,0);assert.equal(cleared.meetings.length,0);
+ await shareAdmin.ctx.close();
  await customerPage.getByRole('button',{name:'Sign out',exact:true}).click();
  await customerPage.getByRole('button',{name:'Sign in',exact:true}).waitFor();
  assert.equal((await customerPage.request.get(api+'/customer/me',{headers:custHeaders})).status(),401);
@@ -280,5 +314,5 @@ try{
  await ownerPage.getByText('Acceptance workflow',{exact:true}).waitFor();
  await deliveryOwner.ctx.close();await deliveryReviewer.ctx.close();await deliveryViewer.ctx.close();
  assert.deepEqual(errors,[],'No uncaught browser JavaScript errors');
- console.log('PASS: actual login, role directory, task create/move, sprint create/start/complete, stale mutation rejection, local RAG citation, blocked prompt, mobile chat, read-only role, cross-tenant denial, role aggregates, issue editing, BDE follow-up and customer scope/session/quotation checks, timesheet overlap prevention, scoped reads, independent approval and stale decisions; learning goals, token version review, signed GitHub deliveries and role isolation.');
+ console.log('PASS: actual login, role directory, task create/move, sprint create/start/complete, stale mutation rejection, local RAG citation, blocked prompt, mobile chat, read-only role, cross-tenant denial, role aggregates, issue editing, BDE follow-up and customer scope/session/quotation checks, timesheet overlap prevention, scoped reads, independent approval and stale decisions; learning goals, token version review, signed GitHub deliveries and role isolation; capacity, explicit customer resources, authenticated stream, revocation and client meeting cancellation.');
 }finally{await browser.close()}

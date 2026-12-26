@@ -162,13 +162,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export MINIO_ENDPOINT=127.0.0.1 MINIO_PORT=18333 MINIO_ROOT_USER=ci_projecthub
+          export MINIO_ROOT_PASSWORD="$(openssl rand -hex 24)"
+          docker run -d --name projecthub-acceptance-storage -p 127.0.0.1:18333:8333 -e AWS_ACCESS_KEY_ID="$MINIO_ROOT_USER" -e AWS_SECRET_ACCESS_KEY="$MINIO_ROOT_PASSWORD" -e S3_BUCKET=projecthub-docs chrislusf/seaweedfs:4.22 mini -dir=/data
+          trap 'docker rm -f projecthub-acceptance-storage >/dev/null 2>&1 || true' EXIT
           export ACCEPTANCE_FIXTURE="$RUNNER_TEMP/projecthub-ci-browser.json"
           export ACCEPTANCE_LOAD_FIXTURE="$RUNNER_TEMP/projecthub-ci-load.json"
           node backend/test/support/acceptance-server.mjs > "$RUNNER_TEMP/projecthub-api.log" 2>&1 &
           api_pid=$!
           (cd frontend && exec npm run preview -- --host 127.0.0.1 --port 4173) > "$RUNNER_TEMP/projecthub-ui.log" 2>&1 &
           ui_pid=$!
-          trap 'kill "$api_pid" "$ui_pid" 2>/dev/null || true; rm -f "$ACCEPTANCE_FIXTURE" "$ACCEPTANCE_LOAD_FIXTURE"' EXIT
+          trap 'kill "$api_pid" "$ui_pid" 2>/dev/null || true; docker rm -f projecthub-acceptance-storage >/dev/null 2>&1 || true; rm -f "$ACCEPTANCE_FIXTURE" "$ACCEPTANCE_LOAD_FIXTURE"' EXIT
           ready=false
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:5000/acceptance-health >/dev/null &&
@@ -178,7 +182,7 @@ jobs:
               break
             fi
             if ! kill -0 "$api_pid" 2>/dev/null || ! kill -0 "$ui_pid" 2>/dev/null; then
-              echo "Acceptance service stopped before readiness"; exit 1
+              echo "Acceptance service stopped before readiness"; tail -30 "$RUNNER_TEMP/projecthub-api.log"; exit 1
             fi
             sleep 1
           done
