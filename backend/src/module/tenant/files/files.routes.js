@@ -4,6 +4,8 @@
  */
 
 import crypto from 'crypto';
+import { loadPortalPolicy, portalProjectWhere, portalTaskWhere } from '../workspace/portal.js';
+import { getWorkspaceAccess, isUuid } from '../workspace/access.js';
 import path from 'path';
 import { prisma } from '../../../config/prisma.js';
 import { env } from '../../../config/env.js';
@@ -28,12 +30,25 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 function handleErr(err, req, reply, fallback) {
   req.log.error({ err }, fallback);
-  const status = err.statusCode || 500;
+  const status = err.statusCode || (['P2025','P2002','P2034'].includes(err.code)?409:500);
   return reply
     .code(status)
-    .send(errorResponse(err.code || 'INTERNAL_SERVER_ERROR', err.message || fallback));
+    .send(errorResponse(status===500?'INTERNAL_SERVER_ERROR':status===409?'CONFLICT':err.code||'REQUEST_FAILED', status===500?fallback:status===409&&!err.statusCode?'Record changed; refresh and retry':err.message||fallback));
 }
 
+// Files are private by default; sharing is authorized via actual relational attachments,
+ // never through caller-controlled JSON metadata or guessed object keys.
+export function fileReadWhere(policy,{deleteOnly=false}={}){
+ if(!policy?.has(deleteOnly?'files.delete':'files.read'))return null;
+ const base={companyId:policy.companyId,deletedAt:null};
+ if(policy.admin)return base;
+ const own={uploadedById:policy.userId};
+ if(deleteOnly)return {...base,...own};
+ const design=portalProjectWhere(policy,'designs.read',{fullOnly:true});
+ const task=portalTaskWhere(policy);
+ return {...base,OR:[own,...(design?[{designVersions:{some:{companyId:policy.companyId,design:{companyId:policy.companyId,project:design}}}}]:[]),...(task?[{taskAttachments:{some:{companyId:policy.companyId,task}}}]:[])]};
+}
+const safeFile=({storageKey,checksum,metadata,...f})=>({...f,sizeBytes:Number(f.sizeBytes)});
 export default async function tenantFileRoutes(fastify) {
   // List company files
   fastify.get(
@@ -41,8 +56,10 @@ export default async function tenantFileRoutes(fastify) {
     { preHandler: [fastify.authenticate, requireTenantPermission('files.read')] },
     async (req, reply) => {
       try {
+        const where=fileReadWhere(await loadPortalPolicy(prisma,req.user));
+        if(!where)return reply.code(403).send(errorResponse('FORBIDDEN','File access required'));
         const files = await prisma.fileAsset.findMany({
-          where: { companyId: req.user.companyId, deletedAt: null },
+          where,
           orderBy: { createdAt: 'desc' },
           take: 100,
           include: { uploadedBy: { select: { id: true, name: true, email: true } } },
@@ -50,7 +67,7 @@ export default async function tenantFileRoutes(fastify) {
         return reply.code(200).send(
           successResponse(
             {
-              files: files.map((f) => ({ ...f, sizeBytes: Number(f.sizeBytes) })),
+              files: files.map(safeFile),
             },
             'Files retrieved'
           )
@@ -71,6 +88,10 @@ export default async function tenantFileRoutes(fastify) {
         const { fileName, mimeType = 'application/octet-stream', contentBase64, kind = 'DOCUMENT', projectId = null } =
           req.body || {};
 
+        if(projectId){
+          const a=await getWorkspaceAccess(prisma,req.user,projectId);
+          if(!a?.editable||!a.writable||!a.can('files.upload'))return reply.code(404).send(errorResponse('NOT_FOUND','Project not found'));
+        }
         if (!fileName || !contentBase64) {
           return reply
             .code(400)
@@ -105,7 +126,8 @@ export default async function tenantFileRoutes(fastify) {
           'Content-Type': mimeType,
         });
 
-        const asset = await prisma.fileAsset.create({
+        let asset;
+        try { asset = await prisma.fileAsset.create({
           data: {
             companyId,
             uploadedById: req.user.id,
@@ -129,6 +151,7 @@ export default async function tenantFileRoutes(fastify) {
           },
         });
 
+        } catch(error){await minioClient.removeObject(env.MINIO_BUCKET_DOCS,storageKey).catch(()=>{});throw error;}
         await createTenantAuditLog({
           companyId,
           actorUserId: req.user.id,
@@ -140,7 +163,7 @@ export default async function tenantFileRoutes(fastify) {
 
         return reply.code(201).send(
           successResponse(
-            { file: { ...asset, sizeBytes: Number(asset.sizeBytes) } },
+            { file: safeFile(asset) },
             'File uploaded successfully'
           )
         );
@@ -156,17 +179,19 @@ export default async function tenantFileRoutes(fastify) {
     { preHandler: [fastify.authenticate, requireTenantPermission('files.read')] },
     async (req, reply) => {
       try {
-        const asset = await prisma.fileAsset.findFirst({
-          where: { id: req.params.fileId, companyId: req.user.companyId, deletedAt: null },
-        });
+        const where=fileReadWhere(await loadPortalPolicy(prisma,req.user));
+        if(!where||!isUuid(req.params.fileId))return reply.code(404).send(errorResponse('NOT_FOUND','File not found'));
+        const asset = await prisma.fileAsset.findFirst({where:{...where,id:req.params.fileId}});
         if (!asset) {
           return reply.code(404).send(errorResponse('NOT_FOUND', 'File not found'));
         }
 
         const stream = await minioClient.getObject(env.MINIO_BUCKET_DOCS, asset.storageKey);
         return reply
+          .header('Cache-Control','private, no-store')
+          .header('X-Content-Type-Options','nosniff')
           .header('Content-Type', asset.mimeType)
-          .header('Content-Disposition', `attachment; filename="${asset.originalName}"`)
+          .header('Content-Disposition', `attachment; filename="${asset.originalName.replace(/[^a-zA-Z0-9._-]/g,"_")}"`)
           .code(200)
           .send(stream);
       } catch (err) {
@@ -181,16 +206,17 @@ export default async function tenantFileRoutes(fastify) {
     { preHandler: [fastify.authenticate, requireTenantPermission('files.delete')] },
     async (req, reply) => {
       try {
-        const asset = await prisma.fileAsset.findFirst({
-          where: { id: req.params.fileId, companyId: req.user.companyId, deletedAt: null },
-        });
+        const where=fileReadWhere(await loadPortalPolicy(prisma,req.user),{deleteOnly:true});
+        if(!where||!isUuid(req.params.fileId))return reply.code(404).send(errorResponse('NOT_FOUND','File not found'));
+        const asset = await prisma.fileAsset.findFirst({where:{...where,id:req.params.fileId}});
         if (!asset) return reply.code(404).send(errorResponse('NOT_FOUND', 'File not found'));
 
         await prisma.fileAsset.update({
-          where: { id: asset.id },
+          where: { id: asset.id,companyId:req.user.companyId,deletedAt:null },
           data: { deletedAt: new Date() },
         });
 
+        await createTenantAuditLog({companyId:req.user.companyId,actorUserId:req.user.id,action:'FILE_DELETED',entityType:'FileAsset',entityId:asset.id});
         return reply.code(200).send(successResponse({ deleted: true }, 'File deleted'));
       } catch (err) {
         return handleErr(err, req, reply, 'Failed to delete file');

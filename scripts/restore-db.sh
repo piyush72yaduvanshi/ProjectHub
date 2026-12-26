@@ -1,57 +1,36 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-# Safe PostgreSQL restore script targeting an isolated restore database
-# Usage: TARGET_DATABASE_URL="postgresql://..." ./scripts/restore-db.sh ./backups/projecthub_xxx.dump[.enc]
-BACKUP_FILE="${1:-}"
-
-log() {
-  echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"
-}
-
-if [ -z "${BACKUP_FILE}" ] || [ ! -f "${BACKUP_FILE}" ]; then
-  echo "ERROR: Valid backup file required" >&2
-  exit 1
+umask 077
+# Restore only to a newly provisioned, empty recovery instance/database. No --clean / drop.
+: "${TARGET_DATABASE_URL:?TARGET_DATABASE_URL required}"
+: "${DATABASE_URL:?Source DATABASE_URL required for identity check}"
+[[ "${PROJECTHUB_RESTORE_ACK:-}" == ISOLATED_EMPTY_TARGET ]] || { echo 'Explicit isolated target acknowledgement required' >&2; exit 1; }
+backup="${1:-}"
+[[ -f "$backup" && -f "$backup.sha256" ]] || { echo 'Backup and checksum required' >&2; exit 1; }
+# Require a disposable named database; check actual connected database below too.
+export PGDATABASE="$(node -e '
+const target=new URL(process.env.TARGET_DATABASE_URL),source=new URL(process.env.DATABASE_URL);
+if(!["postgres:","postgresql:"].includes(target.protocol)||!/^\/projecthub_restore_[a-z0-9_]+$/.test(target.pathname)||target.pathname===source.pathname)throw Error("Target must be a separately named projecthub_restore_* database");
+if(target.searchParams.get("schema")==="public")target.searchParams.delete("schema");
+process.stdout.write(target.href);
+')"
+# Do not permit a supplied manifest to reference other files.
+expected="$(awk 'NR==1 {print $1}' "$backup.sha256")"
+[[ "$expected" =~ ^[0-9a-fA-F]{64}$ ]] || { echo 'Invalid checksum' >&2; exit 1; }
+actual="$(sha256sum "$backup" | cut -d ' ' -f1)"
+[[ "${expected,,}" == "$actual" ]] || { echo 'Backup checksum mismatch' >&2; exit 1; }
+stage="$(mktemp -d)"
+trap 'rm -rf -- "$stage"' EXIT
+input="$backup"
+if [[ "$backup" == *.enc ]]; then
+  : "${BACKUP_ENCRYPTION_KEY:?Encrypted backup requires key}"
+  input="$stage/decrypted.dump"
+  openssl enc -d -aes-256-cbc -pbkdf2 -in "$backup" -out "$input" -pass env:BACKUP_ENCRYPTION_KEY
 fi
-
-if [ -z "${TARGET_DATABASE_URL:-}" ]; then
-  echo "ERROR: TARGET_DATABASE_URL is required (never restore blindly over live DB)" >&2
-  exit 1
-fi
-
-if [ -n "${DATABASE_URL:-}" ] && [ "${TARGET_DATABASE_URL}" = "${DATABASE_URL}" ]; then
-  echo "ERROR: TARGET_DATABASE_URL must NOT equal DATABASE_URL (refusing to overwrite source/live DB)" >&2
-  exit 1
-fi
-
-if [ -f "${BACKUP_FILE}.sha256" ]; then
-  log "Verifying SHA-256 checksum..."
-  (
-    cd "$(dirname "${BACKUP_FILE}")"
-    sha256sum -c "$(basename "${BACKUP_FILE}").sha256"
-  )
-fi
-
-RESTORE_INPUT="${BACKUP_FILE}"
-TEMP_DECRYPTED=""
-cleanup() {
-  if [ -n "${TEMP_DECRYPTED}" ] && [ -f "${TEMP_DECRYPTED}" ]; then
-    rm -f "${TEMP_DECRYPTED}"
-  fi
-}
-trap cleanup EXIT
-
-if [[ "${BACKUP_FILE}" == *.enc ]]; then
-  if [ -z "${BACKUP_ENCRYPTION_KEY:-}" ]; then
-    echo "ERROR: BACKUP_ENCRYPTION_KEY is required to restore encrypted backup" >&2
-    exit 1
-  fi
-  TEMP_DECRYPTED="$(mktemp)"
-  openssl enc -d -aes-256-cbc -pbkdf2 -in "${BACKUP_FILE}" -out "${TEMP_DECRYPTED}" -pass env:BACKUP_ENCRYPTION_KEY
-  RESTORE_INPUT="${TEMP_DECRYPTED}"
-  log "Decrypted backup into temporary file"
-fi
-
-log "Restoring into TARGET_DATABASE_URL..."
-pg_restore --no-owner --no-acl --clean --if-exists --dbname="${TARGET_DATABASE_URL}" "${RESTORE_INPUT}"
-log "Restore completed into TARGET_DATABASE_URL"
+pg_restore --list "$input" >/dev/null
+database="$(psql --dbname="$PGDATABASE" -X -v ON_ERROR_STOP=1 -Atc 'SELECT current_database()')"
+[[ "$database" =~ ^projecthub_restore_[a-z0-9_]+$ ]] || { echo 'Connected database is not an isolated recovery target' >&2; exit 1; }
+objects="$(psql --dbname="$PGDATABASE" -X -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_%' AND c.relkind IN ('r','p','v','m','S','f')")"
+[[ "$objects" == 0 ]] || { echo 'Recovery target is not empty; refusing restore' >&2; exit 1; }
+pg_restore --no-owner --no-acl --single-transaction --exit-on-error --dbname="$PGDATABASE" "$input"
+printf 'Restore completed in isolated database %s\n' "$database"

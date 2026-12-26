@@ -22,6 +22,8 @@ const envSchema = z.object({
   MINIO_BUCKET_ASSETS: z.string().default("projecthub-assets"),
 
   // Redis
+  REDIS_URL: z.string().optional().default(""),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
   REDIS_HOST: z.string().default("localhost"),
   REDIS_PORT: z.coerce.number().default(6381),
 
@@ -56,8 +58,8 @@ const envSchema = z.object({
 
   // Security & Rate Limiting
   CORS_ORIGIN: z.string().default("http://localhost:5173,http://localhost:5174"),
-  RATE_LIMIT_MAX: z.coerce.number().default(300),
-  RATE_LIMIT_AUTH_MAX: z.coerce.number().default(30),
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
+  RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(30),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -70,15 +72,27 @@ if (!parsed.success) {
 if (parsed.data.NODE_ENV === "production") {
   if (
     parsed.data.JWT_SECRET.includes("super_secret_jwt_key_projecthub") ||
-    parsed.data.JWT_SECRET.length < 32
+    parsed.data.JWT_SECRET.length < 32 || parsed.data.JWT_SECRET.includes("REPLACE_WITH")
   ) {
     console.error("❌ Production requires a strong, unique JWT_SECRET (min 32 chars)");
     process.exit(1);
   }
-  if (parsed.data.MINIO_ROOT_PASSWORD === "projecthub_admin_secret") {
+  if (parsed.data.MINIO_ROOT_PASSWORD === "projecthub_admin_secret" || parsed.data.MINIO_ROOT_PASSWORD.length<16 || parsed.data.MINIO_ROOT_PASSWORD.includes("REPLACE_WITH")) {
     console.error("❌ Production must not use default MINIO_ROOT_PASSWORD");
     process.exit(1);
   }
+  const fail=(message)=>{console.error(message);process.exit(1)};
+  const httpsOrigin=value=>{try{const url=new URL(value);return url.protocol==='https:'&&url.origin===value&&!url.username&&!url.password}catch{return false}};
+  if(!httpsOrigin(parsed.data.APP_URL)||!parsed.data.CORS_ORIGIN.split(',').every(v=>httpsOrigin(v.trim())))
+    fail('Production requires explicit HTTPS origins for APP_URL and CORS_ORIGIN');
+  try{
+    const redis=new URL(parsed.data.REDIS_URL);
+    if(!['redis:','rediss:'].includes(redis.protocol)||!redis.password||redis.password.includes('REPLACE_WITH'))throw Error();
+  }catch{fail('Production requires authenticated REDIS_URL (rediss:// recommended over remote networks)')}
+  try{
+    const database=new URL(parsed.data.DATABASE_URL);
+    if(!['postgres:','postgresql:'].includes(database.protocol)||!database.password||database.password==='projecthub_secret_password'||database.href.includes('REPLACE_WITH'))throw Error();
+  }catch{fail('Production requires a non-default authenticated DATABASE_URL')}
 }
 
 export const env = parsed.data;

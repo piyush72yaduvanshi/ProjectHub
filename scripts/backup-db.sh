@@ -1,43 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-# Non-destructive PostgreSQL backup script with optional AES-256 encryption & retention
-# Usage: DATABASE_URL="postgresql://..." ./scripts/backup-db.sh [output_dir]
+umask 077
+# PostgreSQL custom dump. Store outside the application container and use encrypted, immutable remote storage.
+: "${DATABASE_URL:?DATABASE_URL required}"
 BACKUP_DIR="${1:-./backups}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
-TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir -p "${BACKUP_DIR}"
-
-log() {
-  echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"
-}
-
-if [ -z "${DATABASE_URL:-}" ]; then
-  echo "ERROR: DATABASE_URL is required" >&2
-  exit 1
+[[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]] || { echo "Invalid retention days" >&2; exit 1; }
+mkdir -p "$BACKUP_DIR"
+stage="$(mktemp -d "$BACKUP_DIR/.projecthub-backup.XXXXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+name="projecthub_$(date -u +%Y%m%dT%H%M%SZ)_${stage##*.}.dump"
+# Prisma's schema query option is not a libpq option. Reject unrelated unsupported URLs at libpq.
+export PGDATABASE="$(node -e 'const u=new URL(process.env.DATABASE_URL);if(u.searchParams.get("schema")==="public")u.searchParams.delete("schema");process.stdout.write(u.href)')"
+pg_dump --dbname="$PGDATABASE" --format=custom --no-owner --no-acl --file="$stage/$name"
+pg_restore --list "$stage/$name" >/dev/null
+if [[ -n "${BACKUP_ENCRYPTION_KEY:-}" ]]; then
+  openssl enc -aes-256-cbc -pbkdf2 -salt -in "$stage/$name" -out "$stage/$name.enc" -pass env:BACKUP_ENCRYPTION_KEY
+  rm -- "$stage/$name"
+  name="$name.enc"
 fi
-
-RAW_FILE="${BACKUP_DIR}/projecthub_${TIMESTAMP}.dump"
-FINAL_FILE="${RAW_FILE}"
-
-log "Starting PostgreSQL backup..."
-pg_dump --format=custom --no-owner --no-acl --file="${RAW_FILE}" "${DATABASE_URL}"
-
-if [ -n "${BACKUP_ENCRYPTION_KEY:-}" ]; then
-  ENC_FILE="${RAW_FILE}.enc"
-  openssl enc -aes-256-cbc -pbkdf2 -salt -in "${RAW_FILE}" -out "${ENC_FILE}" -pass env:BACKUP_ENCRYPTION_KEY
-  rm -f "${RAW_FILE}"
-  FINAL_FILE="${ENC_FILE}"
-  log "Backup encrypted with AES-256-CBC (PBKDF2)"
+(cd "$stage"; sha256sum "$name" > "$name.sha256")
+mv -- "$stage/$name" "$BACKUP_DIR/$name"
+mv -- "$stage/$name.sha256" "$BACKUP_DIR/$name.sha256"
+if (( RETENTION_DAYS > 0 )); then
+  find "$BACKUP_DIR" -maxdepth 1 -type f -name 'projecthub_*.dump*' -mtime "+$RETENTION_DAYS" -delete
 fi
-
-(
-  cd "${BACKUP_DIR}"
-  sha256sum "$(basename "${FINAL_FILE}")" > "$(basename "${FINAL_FILE}").sha256"
-)
-
-if [ "${RETENTION_DAYS}" -gt 0 ] 2>/dev/null; then
-  find "${BACKUP_DIR}" -maxdepth 1 -type f \( -name "projecthub_*.dump*" \) -mtime +"${RETENTION_DAYS}" -delete || true
-fi
-
-log "Backup written and checksummed: ${FINAL_FILE}"
+printf 'Backup written: %s\n' "$BACKUP_DIR/$name"

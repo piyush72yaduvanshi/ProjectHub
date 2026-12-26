@@ -799,6 +799,7 @@ model User {
   editRequestsApproved         EditRequest[]              @relation("EditRequestApprover")
 
   projectReviewers             ProjectReview[]             @relation("ProjectReviewer")
+  projectReviewRequests        ProjectReview[]             @relation("ProjectReviewRequester")
 
   designerAssignments          DesignAssignment[]          @relation("DesignerAssignments")
   designAssignmentsCreated     DesignAssignment[]          @relation("DesignAssignmentCreator")
@@ -2571,6 +2572,7 @@ model ProjectReview {
   documentVersionId String?            @db.Uuid
 
   reviewerId      String              @db.Uuid
+  requestedById   String?             @db.Uuid
 
   type            ProjectReviewType
 
@@ -2590,6 +2592,7 @@ model ProjectReview {
   documentVersion DocumentVersion?    @relation(fields: [documentVersionId], references: [id])
 
   reviewer        User                @relation("ProjectReviewer", fields: [reviewerId], references: [id])
+  requestedBy     User?               @relation("ProjectReviewRequester", fields: [requestedById], references: [id])
 
   @@index([companyId])
   @@index([projectId])

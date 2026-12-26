@@ -8,7 +8,7 @@
 ## 2. Security & Tenant Isolation
 - **CORS:** Allowlist configured via `CORS_ORIGIN`.
 - **Headers:** `@fastify/helmet` with strict CSP and HSTS enabled in `NODE_ENV=production`.
-- **Rate Limiting:** Sliding-window per-IP rate limiting via `observability.js` (`RATE_LIMIT_AUTH_MAX` on auth routes, `RATE_LIMIT_MAX` on API routes).
+- **Rate Limiting:** Production shared Redis fixed-window per-IP rate limiting via `observability.js` (`RATE_LIMIT_AUTH_MAX` on auth routes, `RATE_LIMIT_MAX` on API routes).
 - **Secrets:** `env.js` validates all env vars via Zod and rejects default dev `JWT_SECRET` in `NODE_ENV=production`. API keys (`ApiKey`) and webhook signing secrets (`WebhookEndpoint`) are stored as SHA-256 digests.
 
 ## 3. Health Probes & Monitoring
@@ -22,10 +22,10 @@
 - **RTO Target:** < 60 minutes using `./scripts/restore-db.sh` into an isolated target DB and `mc mirror` for MinIO.
 - **Scripts:**
   - Backup: `./scripts/backup-db.sh ./backups` (creates `.dump` + `.sha256` checksum).
-  - Restore: `TARGET_DATABASE_URL=... ./scripts/restore-db.sh ./backups/<file>.dump` (always verify into an isolated DB before cutover; never run `prisma migrate reset` in production).
+  - Restore: `PROJECTHUB_RESTORE_ACK=ISOLATED_EMPTY_TARGET TARGET_DATABASE_URL=... bash scripts/restore-db.sh ./backups/<file>.dump` (always verify into an isolated DB before cutover; never run `prisma migrate reset` in production).
 
 ## 5. Production Deployment Checklist
-1. Set `NODE_ENV=production`, strong `JWT_SECRET`, `DATABASE_URL`, `REDIS_*`, `MINIO_*`, `CORS_ORIGIN`, `APP_URL`.
+1. Set `NODE_ENV=production`, strong `JWT_SECRET`, `DATABASE_URL`, `authenticated REDIS_URL`, `MINIO_*`, `CORS_ORIGIN`, `APP_URL`.
 2. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` for live emails.
 3. Configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` for live payments.
 4. Run `npx prisma migrate deploy` (non-destructive) and verify `/api/v1/health/ready` returns `200`.
@@ -72,3 +72,5 @@
 ## Rollback Procedure
 1. Route ingress traffic back to the previous known-good backend/frontend release tag.
 2. Only if a backward-incompatible database state occurred, restore the pre-deploy `pg_dump` into a new database and swap `DATABASE_URL` (never blindly overwrite live data).
+
+See [v1.6 launch gates and recovery requirements](../../docs/PRODUCTION_HARDENING_V16.md).

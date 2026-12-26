@@ -1,8 +1,10 @@
 /**
- * Observability, Metrics & Sliding-Window Rate Limiting Plugin
+ * Observability, Metrics & Distributed Fixed-Window Rate Limiting Plugin
  */
 
 import fp from 'fastify-plugin';
+import { createHash } from 'node:crypto';
+import { redis } from '../config/redis.js';
 import { env } from '../config/env.js';
 
 const metrics = {
@@ -42,6 +44,13 @@ function checkRateLimit(key, max) {
   return entry.count <= max;
 }
 
+// Atomic INCR + TTL, shared by every production API instance. No raw client IP stored.
+export async function distributedRateLimit(client,key,max){
+ const digest=createHash('sha256').update(key).digest('hex');
+ const count=await client.eval("local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('PEXPIRE',KEYS[1],ARGV[1]) end; return n",1,'projecthub:ratelimit:v1:'+digest,String(WINDOW_MS));
+ return Number(count)<=max;
+}
+
 export default fp(async (fastify) => {
   fastify.addHook('onRequest', async (request, reply) => {
     request.startTimeMs = performance.now();
@@ -59,9 +68,12 @@ export default fp(async (fastify) => {
     const max = isAuthRoute ? env.RATE_LIMIT_AUTH_MAX : env.RATE_LIMIT_MAX;
     const key = `${isAuthRoute ? 'auth' : 'api'}:${request.ip}`;
 
-    if (!checkRateLimit(key, max)) {
+    let allowed;
+    try{allowed=env.NODE_ENV==='production'?await distributedRateLimit(redis,key,max):checkRateLimit(key,max)}
+    catch{return reply.code(503).header('Retry-After','5').send({success:false,code:'RATE_LIMIT_UNAVAILABLE',message:'Service temporarily unavailable'});}
+    if (!allowed) {
       metrics.rateLimitedCount += 1;
-      return reply.code(429).send({
+      return reply.code(429).header('Retry-After','60').send({
         success: false,
         code: 'RATE_LIMIT_EXCEEDED',
         message: 'Too many requests. Please try again shortly.',

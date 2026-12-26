@@ -5,7 +5,7 @@
 
 import api from '../config/api';
 import axios from 'axios';
-const customerApi=axios.create({baseURL:import.meta.env.VITE_API_URL||'http://localhost:5000/api/v1',timeout:15000});
+const customerApi=axios.create({baseURL:(import.meta.env.VITE_API_URL||import.meta.env.VITE_API_BASE_URL||(import.meta.env.PROD?'/api/v1':'http://localhost:5000/api/v1')),timeout:15000});
 customerApi.interceptors.response.use(r=>r.data,e=>Promise.reject(e.response?.data||e));
 
 export const tenantAuthService = {
@@ -145,6 +145,7 @@ export const tenantLifecycleService = {
   createDesignVersion: (designId,data) => api.post(`/tenant/designs/${designId}/versions`,data),
   reviewDesign: (designId, data) => api.post(`/tenant/designs/${designId}/review`, data),
   listApprovals: () => api.get('/tenant/approvals'),
+  listReviewers: (projectId) => api.get(`/tenant/projects/${projectId}/reviewers`),
   requestReview: (projectId, data) => api.post(`/tenant/projects/${projectId}/reviews`, data),
   decideReview: (reviewId, data) => api.patch(`/tenant/reviews/${reviewId}`, data),
   publishProject: (projectId, reason) => api.post(`/tenant/projects/${projectId}/publish`, { reason }),
