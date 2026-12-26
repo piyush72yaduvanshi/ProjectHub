@@ -20,6 +20,7 @@ const {default:authRoutes}=await import('../../src/module/tenant/auth/auth.route
 const {default:deliveryRoutes}=await import('../../src/module/tenant/workspace/delivery.routes.js');
 const {default:designRoutes}=await import('../../src/module/tenant/design/design.routes.js');
 const {default:qaRoutes}=await import('../../src/module/tenant/qa/qa.routes.js');
+const {default:workLogRoutes}=await import('../../src/module/tenant/workspace/worklogs.routes.js');
 const {default:workspaceRoutes}=await import('../../src/module/tenant/workspace/workspace.routes.js');
 const {tenantIntakeRoutes,tenantClientRoutes}=await import('../../src/module/tenant/intake/intake.routes.js');
 const {default:financeRoutes}=await import('../../src/module/tenant/finance/finance.routes.js');
@@ -84,6 +85,7 @@ await app.register(designRoutes,{prefix:'/api/v1/tenant'});
 await app.register(qaRoutes,{prefix:'/api/v1/tenant'});
 await app.register(deliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(workspaceRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await app.register(workLogRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(ragRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(tenantIntakeRoutes,{prefix:'/api/v1/tenant/intake'});
 await app.register(tenantClientRoutes,{prefix:'/api/v1/tenant/clients'});

@@ -1,3 +1,4 @@
+import tenantWorkLogRoutes from './module/tenant/workspace/worklogs.routes.js';
 import Fastify from 'fastify';
 import { env } from './config/env.js';
 import { connectDatabase, prisma } from './config/prisma.js';
@@ -116,6 +117,7 @@ await fastify.register(tenantNotificationRoutes, { prefix: '/api/v1/tenant/notif
 await fastify.register(tenantBillingRoutes, { prefix: '/api/v1/tenant/billing' });
 await fastify.register(tenantFinanceRoutes,{prefix:'/api/v1/tenant/finance'});
 await fastify.register(tenantDeliveryRoutes, { prefix: '/api/v1/tenant/workspaces' });
+await fastify.register(tenantWorkLogRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(tenantWorkspaceRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantRagRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantCopilotRoutes, { prefix: '/api/v1/tenant/ai' });
