@@ -2,7 +2,8 @@ import {createHash} from 'node:crypto';
 import {Prisma} from '@prisma/client';
 import {blockedQuestion,redact,extractAnswer} from './rag.engine.js';
 import {semanticCandidates,embedBatch,fuseCandidates} from './semantic.engine.js';
-const MODEL='text-embedding-3-small',DIM=1536,MAX=64;
+export const MODEL='text-embedding-3-small';
+const DIM=1536,MAX=64;
 export function fingerprint(s){
  return createHash('sha256').update(JSON.stringify([MODEL,s.type,s.recordId,s.chunk,s.title,s.text])).digest('hex');
 }
@@ -11,7 +12,7 @@ export function vectorLiteral(v){
  const norm=Math.hypot(...v);if(!Number.isFinite(norm)||norm===0)throw Error('Invalid vector norm');
  return '['+v.map(x=>x/norm).join(',')+']';
 }
-const bindings=({companyId,projectId,actorId})=>Prisma.sql`company_id=${companyId}::uuid AND project_id=${projectId}::uuid AND actor_id=${actorId}::uuid AND model=${MODEL}`;
+export const bindings=({companyId,projectId,actorId})=>Prisma.sql`company_id=${companyId}::uuid AND project_id=${projectId}::uuid AND actor_id=${actorId}::uuid AND model=${MODEL}`;
 export async function clearVectorCache(db,scope){
  return db.$executeRaw(Prisma.sql`DELETE FROM projecthub_vector.evidence_embeddings WHERE ${bindings(scope)}`);
 }

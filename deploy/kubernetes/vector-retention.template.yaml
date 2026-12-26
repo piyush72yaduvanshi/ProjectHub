@@ -1,0 +1,47 @@
+# Review and render only for an authorized namespace. Replace image with tested release digest.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: projecthub-vector-retention
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 180
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 240
+      ttlSecondsAfterFinished: 86400
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: retention
+              image: registry.example.invalid/projecthub-api@sha256:REPLACE_WITH_VERIFIED_DIGEST
+              command: ["node","scripts/vector-retention.mjs"]
+              env:
+                - name: PROJECTHUB_VECTOR_RETENTION_ACK
+                  value: APPROVED_RETENTION_JOB
+                - name: VECTOR_RETENTION_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: projecthub-vector-retention-db
+                      key: url
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: {drop: ["ALL"]}
+                readOnlyRootFilesystem: true
+              resources:
+                requests: {cpu: "100m", memory: "128Mi"}
+                limits: {cpu: "500m", memory: "256Mi"}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - {name: tmp, emptyDir: {sizeLimit: "64Mi"}}

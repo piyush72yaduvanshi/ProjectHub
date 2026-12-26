@@ -285,4 +285,5 @@ jobs:
       - name: Provision optional vector storage in disposable database
         run: |
           docker run --rm -i --network host postgres:16-alpine psql "${DATABASE_URL%\?schema=public}" -v ON_ERROR_STOP=1 < prisma/optional/rag-vector.sql
-      - run: node --test test/workspace.vector.test.js
+          docker run --rm -i --network host postgres:16-alpine psql "${DATABASE_URL%\?schema=public}" -v ON_ERROR_STOP=1 < prisma/optional/rag-corpus.sql
+      - run: node --test test/workspace.vector.test.js test/workspace.corpus.test.js
