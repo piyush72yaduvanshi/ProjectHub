@@ -43,6 +43,7 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npx prisma migrate status
       - run: node --test tests/*.test.js
+      - run: node --test test/storage-adapter.test.js
       - run: npm run test:copilot
       - run: npm run test:workspace
         env:
