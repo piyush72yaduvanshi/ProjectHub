@@ -1,404 +1,174 @@
-/**
- * Tenant Team Chat & Messaging Routes (/api/v1/tenant/chat/*)
- */
+// All conversation access and mutations are scoped to the current participant and context.
+import {prisma} from '../../../config/prisma.js';
+import {successResponse,errorResponse} from '../../../utils/response.js';
+import {createTenantNotification,requireTenantPermission} from '../shared/tenant.helpers.js';
+import {emitToUsers} from '../../realtime/wsHub.js';
+import {getWorkspaceAccess,isUuid} from '../workspace/access.js';
+import {serializableTransaction} from '../workspace/board.js';
 
-import { prisma } from '../../../config/prisma.js';
-import { successResponse, errorResponse } from '../../../utils/response.js';
-import { createTenantNotification, requireTenantPermission } from '../shared/tenant.helpers.js';
-import { emitToUsers } from '../../realtime/wsHub.js';
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function handleErr(err, req, reply, fallback) {
-  req.log.error({ err }, fallback);
-  const status = err.statusCode || 500;
-  return reply
-    .code(status)
-    .send(errorResponse(err.code || 'INTERNAL_SERVER_ERROR', err.message || fallback));
+const problem=(statusCode,message)=>Object.assign(Error(message),{statusCode});
+const deny=()=>problem(404,'Conversation or message unavailable');
+const invalid=message=>problem(400,message);
+const messageText=value=>{if(typeof value!=='string'||!value.trim()||value.trim().length>8000)throw invalid('Message must contain 1–8000 characters');return value.trim()};
+const optionalText=(value,max)=>{if(value==null)return null;if(typeof value!=='string'||value.length>max)throw invalid('Invalid text field');return value.trim()||null};
+const idList=(list,max=50)=>{if(!Array.isArray(list)||list.length>max||!list.every(isUuid))throw invalid('Invalid participant IDs');return [...new Set(list)]};
+const types=['DIRECT','GROUP','TEAM','PROJECT','CHANNEL'];
+const reactionsAllowed=new Set(['👍','❤️','🎉','✅','👀','🙌','🙂']);
+const actorFilter=user=>({companyId:user.companyId,userId:user.id,leftAt:null});
+const isActiveUser=(db,user)=>db.user.findFirst({where:{id:user.id,companyId:user.companyId,status:'ACTIVE',deletedAt:null,scope:{not:'PLATFORM'}},select:{id:true}});
+async function hasChatPermission(db,user,code){
+ const roles=await db.userRole.findMany({where:{userId:user.id,companyId:user.companyId,role:{companyId:user.companyId,isActive:true}},select:{role:{select:{id:true,isSystem:true,slug:true}}}});
+ if(roles.some(({role:r})=>r.isSystem&&['company-admin','admin'].includes(r.slug)))return true;
+ return Boolean(await db.rolePermission.findFirst({where:{roleId:{in:roles.map(x=>x.role.id)},role:{companyId:user.companyId,isActive:true},permission:{code}},select:{roleId:true}}));
 }
-
-export default async function tenantChatRoutes(fastify) {
-  // List conversations for current user with unread counts
-  fastify.get(
-    '/conversations',
-    { preHandler: [fastify.authenticate, requireTenantPermission('chat.read')] },
-    async (req, reply) => {
-      try {
-        const companyId = req.user.companyId;
-        const userId = req.user.id;
-        const includeArchived = req.query?.archived === 'true';
-        const search = req.query?.search ? String(req.query.search).trim().toLowerCase() : '';
-
-        const participations = await prisma.conversationParticipant.findMany({
-          where: {
-            companyId,
-            userId,
-            leftAt: null,
-            conversation: { isArchived: includeArchived },
-          },
-          include: {
-            conversation: {
-              include: {
-                participants: {
-                  where: { leftAt: null },
-                  select: { userId: true, role: true, lastReadAt: true },
-                },
-                messages: {
-                  where: { deletedAt: null },
-                  orderBy: { createdAt: 'desc' },
-                  take: 1,
-                },
-              },
-            },
-          },
-          orderBy: { conversation: { updatedAt: 'desc' } },
-        });
-
-        const userIds = Array.from(
-          new Set(participations.flatMap((p) => p.conversation.participants.map((m) => m.userId)))
-        );
-        const users = userIds.length
-          ? await prisma.user.findMany({
-              where: { id: { in: userIds }, companyId },
-              select: { id: true, name: true, email: true },
-            })
-          : [];
-        const userMap = new Map(users.map((u) => [u.id, u]));
-
-        const conversations = [];
-        for (const p of participations) {
-          const conv = p.conversation;
-          const unreadCount = await prisma.conversationMessage.count({
-            where: {
-              conversationId: conv.id,
-              companyId,
-              deletedAt: null,
-              senderId: { not: userId },
-              ...(p.lastReadAt ? { createdAt: { gt: p.lastReadAt } } : {}),
-            },
-          });
-
-          const participants = conv.participants.map((m) => ({
-            ...m,
-            user: userMap.get(m.userId) || null,
-          }));
-
-          const displayName =
-            conv.name ||
-            participants
-              .filter((m) => m.userId !== userId)
-              .map((m) => m.user?.name || m.user?.email)
-              .join(', ') ||
-            'Direct Chat';
-
-          if (search && !displayName.toLowerCase().includes(search)) continue;
-
-          conversations.push({
-            ...conv,
-            displayName,
-            participants,
-            lastMessage: conv.messages[0] || null,
-            unreadCount,
-          });
-        }
-
-        return reply.code(200).send(successResponse({ conversations }, 'Conversations retrieved'));
-      } catch (err) {
-        return handleErr(err, req, reply, 'Failed to list conversations');
-      }
-    }
-  );
-
-  // Create conversation (DIRECT, GROUP, TEAM, PROJECT, CHANNEL)
-  fastify.post(
-    '/conversations',
-    { preHandler: [fastify.authenticate, requireTenantPermission('chat.send')] },
-    async (req, reply) => {
-      try {
-        const companyId = req.user.companyId;
-        const {
-          type = 'GROUP',
-          name = null,
-          description = null,
-          projectId = null,
-          teamId = null,
-          participantIds = [],
-        } = req.body || {};
-
-        if (!['DIRECT', 'GROUP', 'TEAM', 'PROJECT', 'CHANNEL'].includes(type)) {
-          return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'Invalid conversation type'));
-        }
-
-        const uniqueIds = Array.from(new Set([req.user.id, ...(Array.isArray(participantIds) ? participantIds : [])]));
-        const validUsers = await prisma.user.findMany({
-          where: { id: { in: uniqueIds }, companyId, deletedAt: null },
-          select: { id: true },
-        });
-        if (validUsers.length !== uniqueIds.length) {
-          return reply
-            .code(400)
-            .send(errorResponse('INVALID_PARTICIPANTS', 'All participants must belong to this company'));
-        }
-
-        const conversation = await prisma.conversation.create({
-          data: {
-            companyId,
-            type,
-            name: name ? String(name).trim() : null,
-            description: description ? String(description).trim() : null,
-            projectId: projectId && UUID_REGEX.test(projectId) ? projectId : null,
-            teamId: teamId && UUID_REGEX.test(teamId) ? teamId : null,
-            createdById: req.user.id,
-            participants: {
-              create: uniqueIds.map((uid) => ({
-                companyId,
-                userId: uid,
-                role: uid === req.user.id ? 'OWNER' : 'MEMBER',
-                lastReadAt: uid === req.user.id ? new Date() : null,
-              })),
-            },
-          },
-          include: { participants: true },
-        });
-
-        return reply.code(201).send(successResponse({ conversation }, 'Conversation created'));
-      } catch (err) {
-        return handleErr(err, req, reply, 'Failed to create conversation');
-      }
-    }
-  );
-
-  // Get paginated messages (validates membership & marks read)
-  fastify.get(
-    '/conversations/:id/messages',
-    { preHandler: [fastify.authenticate, requireTenantPermission('chat.read')] },
-    async (req, reply) => {
-      try {
-        const { id } = req.params;
-        const companyId = req.user.companyId;
-        const limit = Math.min(100, Math.max(1, parseInt(req.query?.limit, 10) || 50));
-        const search = req.query?.search ? String(req.query.search).trim() : '';
-
-        const membership = await prisma.conversationParticipant.findFirst({
-          where: { conversationId: id, companyId, userId: req.user.id, leftAt: null },
-        });
-        if (!membership) {
-          return reply.code(403).send(errorResponse('FORBIDDEN', 'You are not a participant in this conversation'));
-        }
-
-        const messages = await prisma.conversationMessage.findMany({
-          where: {
-            conversationId: id,
-            companyId,
-            deletedAt: null,
-            ...(search ? { body: { contains: search, mode: 'insensitive' } } : {}),
-          },
-          orderBy: { createdAt: 'asc' },
-          take: limit,
-        });
-
-        const senderIds = Array.from(new Set(messages.map((m) => m.senderId)));
-        const senders = senderIds.length
-          ? await prisma.user.findMany({
-              where: { id: { in: senderIds }, companyId },
-              select: { id: true, name: true, email: true },
-            })
-          : [];
-        const senderMap = new Map(senders.map((s) => [s.id, s]));
-
-        await prisma.conversationParticipant.update({
-          where: { id: membership.id },
-          data: { lastReadAt: new Date() },
-        });
-
-        return reply.code(200).send(
-          successResponse(
-            {
-              messages: messages.map((m) => ({ ...m, sender: senderMap.get(m.senderId) || null })),
-            },
-            'Messages retrieved'
-          )
-        );
-      } catch (err) {
-        return handleErr(err, req, reply, 'Failed to load messages');
-      }
-    }
-  );
-
-  // Send message (REST + WS broadcast + @mention notifications)
-  fastify.post(
-    '/conversations/:id/messages',
-    { preHandler: [fastify.authenticate, requireTenantPermission('chat.send')] },
-    async (req, reply) => {
-      try {
-        const { id } = req.params;
-        const companyId = req.user.companyId;
-        const { body, replyToId = null, attachments = null, mentions = [] } = req.body || {};
-        if (!body || !String(body).trim()) {
-          return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'Message body is required'));
-        }
-
-        const membership = await prisma.conversationParticipant.findFirst({
-          where: { conversationId: id, companyId, userId: req.user.id, leftAt: null },
-        });
-        if (!membership) {
-          return reply.code(403).send(errorResponse('FORBIDDEN', 'Not a participant in this conversation'));
-        }
-
-        const saved = await prisma.$transaction(async (tx) => {
-          const msg = await tx.conversationMessage.create({
-            data: {
-              companyId,
-              conversationId: id,
-              senderId: req.user.id,
-              body: String(body).trim(),
-              replyToId: replyToId || null,
-              attachments: attachments || undefined,
-              mentions: Array.isArray(mentions) && mentions.length ? mentions : undefined,
-            },
-          });
-          await tx.conversation.update({
-            where: { id },
-            data: { lastMessageAt: msg.createdAt },
-          });
-          await tx.conversationParticipant.update({
-            where: { id: membership.id },
-            data: { lastReadAt: msg.createdAt },
-          });
-          return msg;
-        });
-
-        const members = await prisma.conversationParticipant.findMany({
-          where: { conversationId: id, companyId, leftAt: null },
-          select: { userId: true },
-        });
-        const enriched = {
-          ...saved,
-          sender: { id: req.user.id, name: req.user.name, email: req.user.email },
-        };
-
-        emitToUsers(
-          companyId,
-          members.map((m) => m.userId),
-          'chat:message',
-          { message: enriched }
-        );
-
-        if (Array.isArray(mentions)) {
-          for (const uid of mentions) {
-            if (uid !== req.user.id && members.some((m) => m.userId === uid)) {
-              await createTenantNotification({
-                companyId,
-                recipientId: uid,
-                type: 'CHAT_MENTION',
-                priority: 'NORMAL',
-                title: `${req.user.name} mentioned you in chat`,
-                message: String(body).slice(0, 120),
-                entityType: 'Conversation',
-                entityId: id,
-              });
-            }
-          }
-        }
-
-        return reply.code(201).send(successResponse({ message: enriched }, 'Message sent'));
-      } catch (err) {
-        return handleErr(err, req, reply, 'Failed to send message');
-      }
-    }
-  );
-
-  // Edit own message
-  fastify.patch(
-    '/messages/:messageId',
-    { preHandler: [fastify.authenticate, requireTenantPermission('chat.send')] },
-    async (req, reply) => {
-      try {
-        const msg = await prisma.conversationMessage.findFirst({
-          where: { id: req.params.messageId, companyId: req.user.companyId, deletedAt: null },
-        });
-        if (!msg) return reply.code(404).send(errorResponse('NOT_FOUND', 'Message not found'));
-        if (msg.senderId !== req.user.id) {
-          return reply.code(403).send(errorResponse('FORBIDDEN', 'You can only edit your own messages'));
-        }
-        const updated = await prisma.conversationMessage.update({
-          where: { id: msg.id },
-          data: { body: String(req.body?.body || '').trim(), editedAt: new Date() },
-        });
-        return reply.code(200).send(successResponse({ message: updated }, 'Message edited'));
-      } catch (err) {
-        return handleErr(err, req, reply, 'Failed to edit message');
-      }
-    }
-  );
-
-  // Soft-delete own message
-  fastify.delete(
-    '/messages/:messageId',
-    { preHandler: [fastify.authenticate, requireTenantPermission('chat.send')] },
-    async (req, reply) => {
-      try {
-        const msg = await prisma.conversationMessage.findFirst({
-          where: { id: req.params.messageId, companyId: req.user.companyId, deletedAt: null },
-        });
-        if (!msg) return reply.code(404).send(errorResponse('NOT_FOUND', 'Message not found'));
-        if (msg.senderId !== req.user.id) {
-          return reply.code(403).send(errorResponse('FORBIDDEN', 'You can only delete your own messages'));
-        }
-        await prisma.conversationMessage.update({ where: { id: msg.id }, data: { deletedAt: new Date() } });
-        return reply.code(200).send(successResponse({ deleted: true }, 'Message deleted'));
-      } catch (err) {
-        return handleErr(err, req, reply, 'Failed to delete message');
-      }
-    }
-  );
-
-  // Toggle emoji reaction
-  fastify.post(
-    '/messages/:messageId/reactions',
-    { preHandler: [fastify.authenticate, requireTenantPermission('chat.read')] },
-    async (req, reply) => {
-      try {
-        const emoji = String(req.body?.emoji || '👍').slice(0, 8);
-        const msg = await prisma.conversationMessage.findFirst({
-          where: { id: req.params.messageId, companyId: req.user.companyId, deletedAt: null },
-        });
-        if (!msg) return reply.code(404).send(errorResponse('NOT_FOUND', 'Message not found'));
-
-        const reactions = msg.reactions && typeof msg.reactions === 'object' ? { ...msg.reactions } : {};
-        const list = Array.isArray(reactions[emoji]) ? [...reactions[emoji]] : [];
-        const idx = list.indexOf(req.user.id);
-        if (idx >= 0) list.splice(idx, 1);
-        else list.push(req.user.id);
-        if (list.length === 0) delete reactions[emoji];
-        else reactions[emoji] = list;
-
-        const updated = await prisma.conversationMessage.update({
-          where: { id: msg.id },
-          data: { reactions },
-        });
-        return reply.code(200).send(successResponse({ message: updated }, 'Reaction updated'));
-      } catch (err) {
-        return handleErr(err, req, reply, 'Failed to update reaction');
-      }
-    }
-  );
-
-  // Archive conversation
-  fastify.post(
-    '/conversations/:id/archive',
-    { preHandler: [fastify.authenticate, requireTenantPermission('chat.send')] },
-    async (req, reply) => {
-      try {
-        const conv = await prisma.conversation.findFirst({
-          where: { id: req.params.id, companyId: req.user.companyId },
-        });
-        if (!conv) return reply.code(404).send(errorResponse('NOT_FOUND', 'Conversation not found'));
-        const updated = await prisma.conversation.update({ where: { id: conv.id }, data: { isArchived: true } });
-        return reply.code(200).send(successResponse({ conversation: updated }, 'Conversation archived'));
-      } catch (err) {
-        return handleErr(err, req, reply, 'Failed to archive conversation');
-      }
-    }
-  );
+export async function canUseConversationContext(db,user,conv,{write=false,workspaceAccess=getWorkspaceAccess}={}){
+ if(!user?.companyId||user.scope==='PLATFORM'||conv.companyId!==user.companyId||!types.includes(conv.type))return false;
+ if(conv.type==='PROJECT'&&!conv.projectId||conv.type==='TEAM'&&!conv.teamId||conv.projectId&&conv.teamId)return false;
+ // Existing linked group/channel conversations retain their context restriction.
+ if(conv.projectId){
+  const a=await workspaceAccess(db,user,conv.projectId);
+  if(!a||a.scope!=='project'||!a.can('chat.read')||write&&(!a.can('chat.send')||!a.writable))return false;
+ }
+ if(conv.teamId){
+  const team=await db.team.findFirst({where:{id:conv.teamId,companyId:user.companyId,isActive:true,deletedAt:null,OR:[{teamLeadId:user.id},{members:{some:{companyId:user.companyId,userId:user.id,isActive:true,leftAt:null}}}]},select:{id:true}});
+  if(!team)return false;
+ }
+ return true;
 }
+export async function conversationAccess(db,user,id,{write=false,allowArchived=false,owner=false,workspaceAccess=getWorkspaceAccess}={}){
+ if(!isUuid(id)||!user?.companyId||user.scope==='PLATFORM')throw deny();
+ const member=await db.conversationParticipant.findFirst({where:{...actorFilter(user),conversationId:id,conversation:{companyId:user.companyId}},include:{conversation:true}});
+ if(!member||(!allowArchived&&member.conversation.isArchived)||owner&&(member.role!=='OWNER'||member.conversation.createdById!==user.id)||!await canUseConversationContext(db,user,member.conversation,{write,workspaceAccess}))throw deny();
+ return member;
+}
+async function findMessage(db,user,id,options={}){
+ if(!isUuid(id))throw deny();
+ const msg=await db.conversationMessage.findFirst({where:{id,companyId:user.companyId,deletedAt:null}});
+ if(!msg)throw deny();
+ const member=await conversationAccess(db,user,msg.conversationId,options);
+ return {msg,member};
+}
+async function members(db,user,conv){
+ const rows=await db.conversationParticipant.findMany({where:{companyId:user.companyId,conversationId:conv.id,leftAt:null},take:51,orderBy:{userId:'asc'},select:{userId:true,role:true,lastReadAt:true}});
+ if(rows.length>50)throw problem(409,'Conversation membership exceeds supported limit; contact an administrator');
+ const people=await db.user.findMany({where:{companyId:user.companyId,id:{in:rows.map(r=>r.userId)},status:'ACTIVE',deletedAt:null,scope:{not:'PLATFORM'}},select:{id:true,name:true,email:true}});
+ const byId=new Map(people.map(p=>[p.id,p])),result=[];
+ for(const r of rows){const person=byId.get(r.userId);if(person&&await canUseConversationContext(db,{id:person.id,companyId:user.companyId},conv)&&await hasChatPermission(db,{id:person.id,companyId:user.companyId},'chat.read'))result.push({...r,user:person})}
+ return result;
+}
+function handleErr(err,req,reply){
+ const status=err.statusCode||500;
+ if(status>=500)req.log.error({code:err.code},'Chat request failed');
+ return reply.code(status).send(errorResponse(status===404?'NOT_FOUND':status===400?'VALIDATION_ERROR':status===409?'CONFLICT':'INTERNAL_SERVER_ERROR',status>=500?'Chat request failed':err.message));
+}
+export function createChatRoutes({db=prisma,permission=requireTenantPermission,notify=emitToUsers,notifyMention=createTenantNotification}={}){
+ return async function chatRoutes(fastify){
+  const read=[fastify.authenticate,permission('chat.read')],write=[...read,permission('chat.send')];
+  const route=(method,url,preHandler,fn)=>fastify.route({method,url,preHandler,handler:async(req,reply)=>{try{return await fn(req,reply)}catch(e){return handleErr(e,req,reply)}}});
+  const transaction=fn=>serializableTransaction(db,fn);
+  route('GET','/conversations',read,async(req,reply)=>{
+   const user=req.user,archived=req.query?.archived==='true',search=optionalText(req.query?.search,120)?.toLowerCase()||'';
+   const rows=await db.conversationParticipant.findMany({where:{...actorFilter(user),conversation:{companyId:user.companyId,isArchived:archived}},include:{conversation:true},orderBy:[{conversation:{updatedAt:'desc'}},{id:'desc'}],take:201});
+   // Don't pretend this is a complete list when the bounded workspace is over the limit.
+   if(rows.length>200)throw problem(409,'Too many conversations; archive unused channels or contact an administrator');
+   const result=[];
+   for(const row of rows){const c=row.conversation;if(!await canUseConversationContext(db,user,c))continue;
+    const participants=await members(db,user,c);
+    const displayName=c.name||participants.filter(m=>m.userId!==user.id).map(m=>m.user.name).join(', ')||'Direct Chat';
+    if(search&&!displayName.toLowerCase().includes(search))continue;
+    const where={companyId:user.companyId,conversationId:c.id,deletedAt:null};
+    const [lastMessage,unreadCount]=await Promise.all([db.conversationMessage.findFirst({where,orderBy:[{createdAt:'desc'},{id:'desc'}]}),db.conversationMessage.count({where:{...where,senderId:{not:user.id},...(row.lastReadAt?{createdAt:{gt:row.lastReadAt}}:{})}})]);
+    result.push({...c,displayName,participants,lastMessage,unreadCount});
+   }
+   return reply.send(successResponse({conversations:result},'Conversations retrieved'));
+  });
+  route('GET','/directory',write,async(req,reply)=>{
+   const user=req.user,search=optionalText(req.query?.search,120)||'',after=req.query?.after;
+   if(after&&!isUuid(after))throw invalid('Invalid directory cursor');
+   const rows=await db.user.findMany({where:{companyId:user.companyId,status:'ACTIVE',deletedAt:null,scope:{not:'PLATFORM'},id:{not:user.id,...(after?{gt:after}:{})},...(search?{name:{contains:search,mode:'insensitive'}}:{}),memberships:{some:{companyId:user.companyId,role:{companyId:user.companyId,isActive:true,OR:[{isSystem:true,slug:{in:['company-admin','admin']}},{permissions:{some:{permission:{code:'chat.read'}}}}]}}}},orderBy:{id:'asc'},take:51,select:{id:true,name:true}});
+   return reply.send(successResponse({users:rows.slice(0,50),nextAfter:rows.length>50?rows[49].id:null},'Chat directory retrieved'));
+  });
+  route('POST','/conversations',write,async(req,reply)=>{
+   const user=req.user,{type='GROUP',name=null,description=null,projectId=null,teamId=null,participantIds=[]}=req.body||{};
+   if(!types.includes(type)||projectId!==null&&!isUuid(projectId)||teamId!==null&&!isUuid(teamId)||type==='PROJECT'&&!projectId||type==='TEAM'&&!teamId||projectId&&teamId||type==='DIRECT'&&(projectId||teamId))throw invalid('Invalid conversation context');
+   const ids=[...new Set([user.id,...idList(participantIds,49)])];
+   if(type==='DIRECT'&&ids.length!==2)throw invalid('Direct conversation requires exactly two participants');
+   const cleanName=optionalText(name,160),cleanDescription=optionalText(description,2000);
+   const conv=await transaction(async tx=>{
+    const context={type,companyId:user.companyId,projectId,teamId};
+    if(!await canUseConversationContext(tx,user,context,{write:true}))throw deny();
+    for(const id of ids){const person={id,companyId:user.companyId};if(!await isActiveUser(tx,person)||!await hasChatPermission(tx,person,'chat.read')||!await canUseConversationContext(tx,person,context))throw invalid('Each participant must have current access to this conversation context')}
+    return tx.conversation.create({data:{...context,name:cleanName,description:cleanDescription,createdById:user.id,participants:{create:ids.map(uid=>({companyId:user.companyId,userId:uid,role:uid===user.id?'OWNER':'MEMBER',lastReadAt:uid===user.id?new Date():null}))}},include:{participants:true}});
+   });
+   notify(user.companyId,ids);
+   return reply.code(201).send(successResponse({conversation:conv},'Conversation created'));
+  });
+  route('GET','/conversations/:id/messages',read,async(req,reply)=>{
+   const user=req.user,id=req.params.id,search=optionalText(req.query?.search,120);
+   const limit=Number(req.query?.limit??50),before=req.query?.before;
+   if(!Number.isInteger(limit)||limit<1||limit>100||before&&!isUuid(before))throw invalid('Invalid pagination');
+   const data=await transaction(async tx=>{
+    const member=await conversationAccess(tx,user,id,{allowArchived:true});
+    const where={conversationId:id,companyId:user.companyId,deletedAt:null};
+    let cursor;
+    if(before){cursor=await tx.conversationMessage.findFirst({where:{...where,id:before},select:{id:true,createdAt:true}});if(!cursor)throw deny()}
+    const rows=await tx.conversationMessage.findMany({where:{...where,...(search?{body:{contains:search,mode:'insensitive'}}:{}),...(cursor?{OR:[{createdAt:{lt:cursor.createdAt}},{createdAt:cursor.createdAt,id:{lt:cursor.id}}]}:{})},orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
+    const hasMore=rows.length>limit,selected=rows.slice(0,limit);
+    const senders=await tx.user.findMany({where:{companyId:user.companyId,id:{in:[...new Set(selected.map(m=>m.senderId))]}},select:{id:true,name:true,email:true}});
+    const byId=new Map(senders.map(s=>[s.id,s]));
+    // Mark as read through the latest returned timestamp only, never on older/search pages.
+    if(!before&&!search&&selected[0])await tx.conversationParticipant.updateMany({where:{id:member.id,OR:[{lastReadAt:null},{lastReadAt:{lt:selected[0].createdAt}}]},data:{lastReadAt:selected[0].createdAt}});
+    return {messages:selected.reverse().map(m=>({...m,sender:byId.get(m.senderId)||null})),nextBefore:hasMore?selected[0].id:null};
+   });
+   return reply.send(successResponse(data,'Messages retrieved'));
+  });
+  route('POST','/conversations/:id/messages',write,async(req,reply)=>{
+   const user=req.user,id=req.params.id,{body,replyToId=null,mentions=[],attachments=null}=req.body||{};
+   const text=messageText(body),mentionIds=idList(mentions);
+   if(replyToId!==null&&!isUuid(replyToId))throw invalid('Invalid reply');
+   // Raw attachment metadata cannot grant storage access; use the authorized file library.
+   if(attachments!==null)throw invalid('Use the authorized file library to share files');
+   const result=await transaction(async tx=>{
+    const membership=await conversationAccess(tx,user,id,{write:true});
+    if(replyToId&&!await tx.conversationMessage.findFirst({where:{id:replyToId,companyId:user.companyId,conversationId:id,deletedAt:null},select:{id:true}}))throw invalid('Reply must reference a message in this conversation');
+    const recipients=await members(tx,user,membership.conversation),recipientIds=recipients.map(m=>m.userId);
+    if(mentionIds.some(uid=>!recipientIds.includes(uid)))throw invalid('Mention must reference an authorized conversation member');
+    const msg=await tx.conversationMessage.create({data:{companyId:user.companyId,conversationId:id,senderId:user.id,body:text,replyToId,mentions:mentionIds.length?mentionIds:undefined}});
+    await tx.conversation.update({where:{id},data:{lastMessageAt:msg.createdAt}});
+    await tx.conversationParticipant.update({where:{id:membership.id},data:{lastReadAt:msg.createdAt}});
+    for(const uid of mentionIds)if(uid!==user.id)await notifyMention({companyId:user.companyId,recipientId:uid,type:'CHAT_MENTION',title:'You were mentioned in a conversation',message:'Open Team Chat to view authorized messages.',entityType:'Conversation',entityId:id},tx);
+    return {message:{...msg,sender:{id:user.id,name:user.name,email:user.email}},recipientIds};
+   });
+   notify(user.companyId,result.recipientIds);
+   return reply.code(201).send(successResponse({message:result.message},'Message sent'));
+  });
+  for(const [method,path,operation] of [['PATCH','/messages/:messageId','edit'],['DELETE','/messages/:messageId','delete'],['POST','/messages/:messageId/reactions','reaction']]){
+   route(method,path,operation==='reaction'?read:write,async(req,reply)=>{
+    const user=req.user;
+    const result=await transaction(async tx=>{
+     const {msg,member}=await findMessage(tx,user,req.params.messageId,{write:true});
+     let data;
+     if(operation==='reaction'){const emoji=req.body?.emoji??'👍';if(!reactionsAllowed.has(emoji))throw invalid('Unsupported reaction');const reactions={...(msg.reactions||{})};const list=Array.isArray(reactions[emoji])?reactions[emoji].filter(isUuid):[];reactions[emoji]=list.includes(user.id)?list.filter(id=>id!==user.id):[...list,user.id];if(!reactions[emoji].length)delete reactions[emoji];data={reactions}}
+     else {if(msg.senderId!==user.id)throw deny();data=operation==='edit'?{body:messageText(req.body?.body),editedAt:new Date()}:{deletedAt:new Date()}}
+     const updated=await tx.conversationMessage.update({where:{id:msg.id},data});
+     const recipientIds=(await members(tx,user,member.conversation)).map(m=>m.userId);
+     return {updated,recipientIds};
+    });
+    notify(user.companyId,result.recipientIds);
+    return reply.send(successResponse(operation==='delete'?{deleted:true}:{message:result.updated},'Message updated'));
+   });
+  }
+  route('POST','/conversations/:id/archive',write,async(req,reply)=>{
+   const user=req.user,archived=req.body?.archived??true;
+   if(typeof archived!=='boolean')throw invalid('Invalid archive state');
+   const result=await transaction(async tx=>{
+    const member=await conversationAccess(tx,user,req.params.id,{write:true,allowArchived:true,owner:true});
+    const c=await tx.conversation.update({where:{id:member.conversationId},data:{isArchived:archived}});
+    return {c,recipientIds:(await members(tx,user,c)).map(m=>m.userId)};
+   });
+   notify(user.companyId,result.recipientIds);
+   return reply.send(successResponse({conversation:result.c},'Conversation updated'));
+  });
+ };
+}
+export default createChatRoutes();

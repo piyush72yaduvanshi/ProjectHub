@@ -180,6 +180,7 @@ export const tenantFilesService = {
 };
 
 export const tenantChatService = {
+  directory: (params = {}) => api.get('/tenant/chat/directory?' + new URLSearchParams(params).toString()),
   listConversations: (params = {}) => {
     const q = new URLSearchParams(params).toString();
     return api.get(`/tenant/chat/conversations${q ? `?${q}` : ''}`);

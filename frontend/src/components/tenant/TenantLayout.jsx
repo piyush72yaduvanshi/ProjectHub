@@ -7,7 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { tenantSessionsService } from '../../api/tenantApi';
-import { buildWsUrl } from '../../utils/wsClient';
+import { connectWorkspaceChanges } from '../../utils/wsClient';
 import {
   Users,
   Shield,
@@ -40,55 +40,16 @@ export default function TenantLayout({ children }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
-    const loadNotifs = async () => {
+    let disposed=false;
+    const refresh=async()=>{
       try {
-        const res = await tenantSessionsService.listNotifications();
-        if (res?.success) {
-          setNotifications(res.data?.notifications || []);
-        }
-      } catch {
-        // ignore
-      }
+        const res=await tenantSessionsService.listNotifications();
+        if (!disposed && res?.success) setNotifications(res.data?.notifications || []);
+      } catch { if(!disposed)setNotifications([]); }
     };
-    loadNotifs();
-  }, []);
-
-  useEffect(() => {
-    const token = localStorage.getItem('projecthub_token');
-    if (!token) return;
-    let ws;
-    let retryTimer;
-    let disposed = false;
-
-    const connect = () => {
-      if (disposed) return;
-      const currentToken=localStorage.getItem('projecthub_token');
-      if(!currentToken)return;
-      ws = new WebSocket(buildWsUrl(currentToken));
-      ws.onmessage = (evt) => {
-        try {
-          const parsed = JSON.parse(evt.data);
-          if (parsed.event === 'notification:new' && parsed.data?.notification) {
-            const incoming = parsed.data.notification;
-            setNotifications((prev) =>
-              prev.some((n) => n.id === incoming.id) ? prev : [incoming, ...prev]
-            );
-          }
-        } catch {
-          // ignore
-        }
-      };
-      ws.onclose = () => {
-        if (!disposed) retryTimer = setTimeout(connect, 5000);
-      };
-    };
-
-    connect();
-    return () => {
-      disposed = true;
-      clearTimeout(retryTimer);
-      if (ws) ws.close();
-    };
+    void refresh();
+    const disconnect=connectWorkspaceChanges({onChange:refresh});
+    return ()=>{disposed=true;disconnect()};
   }, []);
 
   const unreadCount = notifications.filter((n) => !n.readAt).length;
