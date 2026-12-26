@@ -12,20 +12,20 @@ export function redact(value){
   .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,'[redacted-email]').trim();
 }
 const tokenize=s=>Array.from(String(s).toLowerCase().matchAll(/[\p{L}\p{N}]{2,}/gu),m=>m[0]).filter(x=>!stop.has(x));
-function chunks(text,size=560){
- const clean=redact(text).slice(0,16000),out=[];
+function chunks(text,size=560,maxChars=16000){
+ const clean=redact(text).slice(0,maxChars),out=[];
  for(let start=0;start<clean.length;start+=size-80){
    const piece=clean.slice(start,start+size);
    if(piece.trim()&&!injection.test(piece))out.push(piece);
  }
  return out;
 }
-export function makeSources(records){
+export function makeSources(records,{maxChars=16000}={}){
   const sources=[];
   for(const record of records){
     const title=redact(record.title).slice(0,200);
     if(injection.test(title))continue;
-    chunks(record.text).forEach((text,i)=>sources.push({type:record.type,recordId:record.id,title,text,chunk:i+1}));
+    chunks(record.text,560,maxChars).forEach((text,i)=>sources.push({type:record.type,recordId:record.id,title,text,chunk:i+1}));
   }
   return sources;
 }
