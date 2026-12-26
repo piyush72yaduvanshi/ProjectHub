@@ -30,6 +30,9 @@ fi
 pg_restore --list "$input" >/dev/null
 database="$(psql --dbname="$PGDATABASE" -X -v ON_ERROR_STOP=1 -Atc 'SELECT current_database()')"
 [[ "$database" =~ ^projecthub_restore_[a-z0-9_]+$ ]] || { echo 'Connected database is not an isolated recovery target' >&2; exit 1; }
+server_major="$(psql --dbname="$PGDATABASE" -X -v ON_ERROR_STOP=1 -Atc "SELECT current_setting('server_version_num')::int / 10000")"
+client_major="$(pg_restore --version | sed -E 's/^[^0-9]*([0-9]+).*/\1/')"
+[[ "$server_major" == "$client_major" ]] || { echo "PostgreSQL pg_restore major must match server major ($server_major)" >&2; exit 1; }
 objects="$(psql --dbname="$PGDATABASE" -X -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_%' AND c.relkind IN ('r','p','v','m','S','f')")"
 [[ "$objects" == 0 ]] || { echo 'Recovery target is not empty; refusing restore' >&2; exit 1; }
 pg_restore --no-owner --no-acl --single-transaction --exit-on-error --dbname="$PGDATABASE" "$input"

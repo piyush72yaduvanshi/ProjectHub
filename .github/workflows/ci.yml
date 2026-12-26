@@ -53,11 +53,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! command -v pg_dump >/dev/null || ! pg_dump --version | grep -Eq ' (16|17|18|19)\.'; then
+          if ! test -x /usr/lib/postgresql/16/bin/pg_dump; then
             sudo apt-get update -qq
             sudo apt-get install -y postgresql-client-16
-            export PATH="/usr/lib/postgresql/16/bin:$PATH"
           fi
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          pg_dump --version
           export BACKUP_ENCRYPTION_KEY="$(openssl rand -hex 32)"
           export TARGET_DATABASE_URL="postgresql://projecthub_user:projecthub_secret_password@localhost:5432/projecthub_restore_ci"
           export PROJECTHUB_RESTORE_ACK=ISOLATED_EMPTY_TARGET
@@ -199,7 +200,7 @@ jobs:
           jwt="$(openssl rand -hex 32)"
           docker run -d --name projecthub-db --network "$network" -e POSTGRES_USER=projecthub -e POSTGRES_PASSWORD="$dbpass" -e POSTGRES_DB=projecthub postgres:16-alpine
           docker run -d --name projecthub-cache --network "$network" redis:7-alpine redis-server --requirepass "$redispass"
-          docker run -d --name projecthub-storage --network "$network" -e MINIO_ROOT_USER=ci_projecthub -e MINIO_ROOT_PASSWORD="$miniopass" minio/minio:latest server /data
+          docker run -d --name projecthub-storage --network "$network" -e AWS_ACCESS_KEY_ID=ci_projecthub -e AWS_SECRET_ACCESS_KEY="$miniopass" -e S3_BUCKET=projecthub-docs chrislusf/seaweedfs:4.22 mini -dir=/data
           ready=false
           for i in $(seq 1 60); do
             if docker exec projecthub-db pg_isready -U projecthub -d projecthub >/dev/null 2>&1; then ready=true; break; fi
@@ -208,7 +209,15 @@ jobs:
           test "$ready" = true
           export DATABASE_URL="postgresql://projecthub:$dbpass@projecthub-db:5432/projecthub?schema=public"
           docker run --rm --network "$network" -e DATABASE_URL projecthub-migration:ci
-          docker run -d --name projecthub-api --network "$network" -e DATABASE_URL -e REDIS_URL="redis://:$redispass@projecthub-cache:6379" -e MINIO_ENDPOINT=projecthub-storage -e MINIO_PORT=9000 -e MINIO_ROOT_USER=ci_projecthub -e MINIO_ROOT_PASSWORD="$miniopass" -e JWT_SECRET="$jwt" -e APP_URL=https://app.example.invalid -e CORS_ORIGIN=https://app.example.invalid -e TRUST_PROXY_HOPS=1 -e RATE_LIMIT_MAX=3 -e RATE_LIMIT_AUTH_MAX=3 -e PROJECTHUB_AI_EXTERNAL=false -e PROJECTHUB_RAG_EXTERNAL=false projecthub-api:ci
+          # Wait for the authenticated S3-compatible CI storage service, not just container creation.
+          docker run --rm --network "$network" -e S3_PASSWORD="$miniopass" projecthub-migration:ci node --input-type=module -e '
+            import {Client} from "minio";
+            const client=new Client({endPoint:"projecthub-storage",port:8333,useSSL:false,accessKey:"ci_projecthub",secretKey:process.env.S3_PASSWORD});
+            let ready=false;
+            for(let i=0;i<45;i++){try{await client.listBuckets();ready=true;break}catch{await new Promise(r=>setTimeout(r,1000))}}
+            if(!ready)process.exit(1);
+          '
+          docker run -d --name projecthub-api --network "$network" -e DATABASE_URL -e REDIS_URL="redis://:$redispass@projecthub-cache:6379" -e MINIO_ENDPOINT=projecthub-storage -e MINIO_PORT=8333 -e MINIO_ROOT_USER=ci_projecthub -e MINIO_ROOT_PASSWORD="$miniopass" -e JWT_SECRET="$jwt" -e APP_URL=https://app.example.invalid -e CORS_ORIGIN=https://app.example.invalid -e TRUST_PROXY_HOPS=1 -e RATE_LIMIT_MAX=3 -e RATE_LIMIT_AUTH_MAX=3 -e PROJECTHUB_AI_EXTERNAL=false -e PROJECTHUB_RAG_EXTERNAL=false projecthub-api:ci
           docker run -d --name projecthub-ui --network "$network" -p 127.0.0.1:18080:80 projecthub-ui:ci
           ready=false
           for i in $(seq 1 60); do

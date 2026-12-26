@@ -12,6 +12,9 @@ trap 'rm -rf -- "$stage"' EXIT
 name="projecthub_$(date -u +%Y%m%dT%H%M%SZ)_${stage##*.}.dump"
 # Prisma's schema query option is not a libpq option. Reject unrelated unsupported URLs at libpq.
 export PGDATABASE="$(node -e 'const u=new URL(process.env.DATABASE_URL);if(u.searchParams.get("schema")==="public")u.searchParams.delete("schema");process.stdout.write(u.href)')"
+server_major="$(psql --dbname="$PGDATABASE" -X -v ON_ERROR_STOP=1 -Atc "SELECT current_setting('server_version_num')::int / 10000")"
+client_major="$(pg_dump --version | sed -E 's/^[^0-9]*([0-9]+).*/\1/')"
+[[ "$server_major" == "$client_major" ]] || { echo "PostgreSQL pg_dump major must match server major ($server_major)" >&2; exit 1; }
 pg_dump --dbname="$PGDATABASE" --format=custom --no-owner --no-acl --file="$stage/$name"
 pg_restore --list "$stage/$name" >/dev/null
 if [[ -n "${BACKUP_ENCRYPTION_KEY:-}" ]]; then
