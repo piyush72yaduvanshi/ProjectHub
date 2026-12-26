@@ -39,6 +39,7 @@ const {default:customerRoutes}=await import('../../src/module/customer/customer.
 const {default:ragRoutes}=await import('../../src/module/tenant/ai/rag.routes.js');
 const {tenantNotificationRoutes}=await import('../../src/module/tenant/sessions/sessions.routes.js');
 const {registerWsPlugin}=await import('../../src/module/realtime/wsHub.js');
+const {default:chatRoutes}=await import('../../src/module/tenant/chat/chat.routes.js');
 const {loginTenantUser}=await import('../../src/module/tenant/auth/auth.service.js');
 const suffix=randomUUID(),password=randomBytes(24).toString('base64url'),passwordHash=await bcrypt.hash(password,8);
 const allowed=['projects.read','tasks.read','documents.read','qa.read','intake.read','intake.manage','quotations.read','finance.read','finance.manage'];
@@ -95,6 +96,7 @@ const app=Fastify({logger:false});
 await app.register(corsPlugin);await app.register(authPlugin);await registerWsPlugin(app);
 await app.register(authRoutes,{prefix:'/api/v1/auth'});
 await app.register(tenantNotificationRoutes,{prefix:'/api/v1/tenant/notifications'});
+await app.register(chatRoutes,{prefix:'/api/v1/tenant/chat'});
 await app.register(designRoutes,{prefix:'/api/v1/tenant'});
 await app.register(qaRoutes,{prefix:'/api/v1/tenant'});
 await app.register(deliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});

@@ -159,7 +159,7 @@ jobs:
       - uses: grafana/setup-k6-action@v1.3.0
         with:
           k6-version: '1.0.0'
-      - name: Real authenticated browser and 10-VU mixed API smoke
+      - name: Real authenticated browser, 10-VU WS and mixed API smoke
         shell: bash
         run: |
           set -euo pipefail
@@ -189,6 +189,7 @@ jobs:
           done
           test "$ready" = true
           node frontend/test/workspace.browser.mjs
+          BASE_URL=http://127.0.0.1:5000 FIXTURE_FILE="$ACCEPTANCE_LOAD_FIXTURE" PROJECTHUB_LOAD_ACK=AUTHORIZED_STAGING_ONLY PROFILE=smoke VUS=10 k6 run scripts/load/workspace-ws.k6.js
           BASE_URL=http://127.0.0.1:5000 FIXTURE_FILE="$ACCEPTANCE_LOAD_FIXTURE" PROJECTHUB_LOAD_ACK=AUTHORIZED_STAGING_ONLY PROFILE=smoke VUS=10 DURATION=30s ENABLE_WRITES=true FORCE_REFRESH_ON_FIRST=true k6 run scripts/load/workspace-read.k6.js
 
   container-readiness:

@@ -29,6 +29,26 @@ async function request(page,path,method='GET',data){
 try{
  const {ctx,page}=await newPage(owner);
  await page.getByRole('heading',{name:'My role workspace'}).waitFor();
+ // Real team chat: select a specific authorized participant and deliver over authenticated REST/WS.
+ await page.goto(base+'/workspace/chat');
+ await page.getByRole('heading',{name:'Team Chat'}).waitFor();
+ await page.getByText('Live refresh connected',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'New conversation',exact:true}).click();
+ await page.getByPlaceholder('Conversation name (optional)').fill('Acceptance collaboration');
+ await page.getByPlaceholder('Search by name').fill('Acceptance a reviewer');
+ await page.getByLabel('Acceptance a reviewer',{exact:true}).check();
+ await page.getByRole('button',{name:'Create',exact:true}).click();
+ await page.getByRole('button',{name:'Acceptance collaboration',exact:true}).waitFor();
+ const chatPeer=await newPage(reviewers[0],'/workspace/chat');
+ try{
+  await chatPeer.page.getByText('Live refresh connected',{exact:true}).waitFor();
+  await chatPeer.page.getByRole('button',{name:'Acceptance collaboration',exact:true}).click();
+  await page.getByPlaceholder('Type a message…').fill('Synthetic live chat delivery');
+  await page.getByRole('button',{name:'Send message',exact:true}).click();
+  await chatPeer.page.getByText('Synthetic live chat delivery',{exact:true}).waitFor();
+ }finally{await chatPeer.ctx.close()}
+ await page.goto(base+'/workspace/my-work');
+ await page.getByRole('heading',{name:'My role workspace'}).waitFor();
  await page.getByTestId('role-metric-projects').waitFor();
  await page.getByTestId('role-metric-tasks').waitFor();
  await page.getByRole('heading',{name:owner.projectName}).waitFor();

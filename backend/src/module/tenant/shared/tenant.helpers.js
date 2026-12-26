@@ -141,8 +141,8 @@ export async function createTenantNotification(
     },
   });
 
-  if (!tx) {
-    emitToUser(companyId, recipientId, 'notification:new', { notification });
+  if (tx === prisma) {
+    emitToUser(companyId, recipientId);
   }
 
   return notification;

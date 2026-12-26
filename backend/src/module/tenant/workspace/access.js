@@ -1,7 +1,7 @@
 // Single, fail-closed policy for the new board and project knowledge assistant.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid=value=>typeof value==='string'&&uuid.test(value);
-const permissions=['projects.read','tasks.read','tasks.manage','documents.read','qa.read','qa.manage','qa.signoff','designs.read','designs.manage','designs.approve','delivery.manage','projects.update','projects.archive','projects.transition','projects.publish','study.manage','study.approve','documents.manage','documents.approve','verification.review','files.read','files.upload','files.delete','worklogs.approve','learning.review','integrations.github.read','capacity.manage','customers.share','automation.manage'];
+const permissions=['projects.read','tasks.read','tasks.manage','documents.read','qa.read','qa.manage','qa.signoff','designs.read','designs.manage','designs.approve','delivery.manage','projects.update','projects.archive','projects.transition','projects.publish','study.manage','study.approve','documents.manage','documents.approve','verification.review','files.read','files.upload','files.delete','worklogs.approve','learning.review','integrations.github.read','capacity.manage','customers.share','automation.manage','chat.read','chat.send'];
 export async function getWorkspaceAccess(db,user,projectId,now=new Date()){
   if(!user?.companyId||!isUuid(projectId)||user.scope==='PLATFORM')return null;
   const project=await db.project.findFirst({

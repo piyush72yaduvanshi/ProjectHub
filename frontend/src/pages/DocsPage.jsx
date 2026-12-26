@@ -218,7 +218,7 @@ RAZORPAY_WEBHOOK_SECRET=...`,
       {
         heading: 'WebSocket Hub',
         paragraphs: [
-          'Authenticated tenant clients connect to /api/v1/ws?token=<JWT>. The hub emits live notification:new events to TenantLayout and chat:message events scoped to the active conversation.',
+          'Authenticated tenant clients connect to /api/v1/ws and authenticate via the first WebSocket frame (or a Bearer header for non-browser clients). The read-only hub emits generic refresh signals; authenticated REST endpoints enforce current permissions and return message or notification content.',
         ],
       },
       {
@@ -285,7 +285,7 @@ TARGET_DATABASE_URL="postgresql://..." BACKUP_ENCRYPTION_KEY="..." ./scripts/res
             ['POST', '/api/v1/auth/login | /signup | /refresh | /logout', 'Tenant session authentication'],
             ['POST', '/api/v1/auth/forgot-password | /reset-password', 'Single-use password reset flow'],
             ['POST', '/api/v1/admin/auth/login | /refresh | /logout', 'Platform Super Admin auth'],
-            ['WS', '/api/v1/ws?token=...', 'Authenticated real-time events'],
+            ['WS', '/api/v1/ws', 'Authenticated real-time events'],
           ],
         },
       },

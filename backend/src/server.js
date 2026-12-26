@@ -81,6 +81,8 @@ const fastify = Fastify({
   bodyLimit: 16 * 1024 * 1024, // 16MB cap for JSON/base64 uploads
   logger: {
     level: env.NODE_ENV === 'production' ? 'info' : 'debug',
+    // Never log URL-supplied credentials from rejected legacy WS clients.
+    serializers: { req(req) { return { method:req.method, url:(req.url||'').split('?')[0], remoteAddress:req.ip }; } },
     transport: env.NODE_ENV === 'development'
       ? { target: 'pino-pretty', options: { colorize: true, translateTime: 'HH:MM:ss' } }
       : undefined,

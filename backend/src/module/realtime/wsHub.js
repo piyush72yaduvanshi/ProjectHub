@@ -1,196 +1,104 @@
-/**
- * Real-Time WebSocket Hub (/api/v1/ws)
- * Tenant-aware, JWT + Session authenticated WebSocket connections with PostgreSQL persistence.
- */
-
+// Realtime is an invalidation transport, never an alternative authorization or write API.
 import jwt from 'jsonwebtoken';
 import fastifyWebsocket from '@fastify/websocket';
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../../config/prisma.js';
+import { redis } from '../../config/redis.js';
 import { env } from '../../config/env.js';
 
-// Map<userId, Set<{ socket, companyId }>>
-const userSockets = new Map();
-
-export function getConnectedSocketCount() {
-  let count = 0;
-  for (const set of userSockets.values()) count += set.size;
-  return count;
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CHANNEL='projecthub:realtime:invalidate:v2';
+const instance=randomUUID();
+const userSockets=new Map();
+const signal=JSON.stringify({event:'workspace:changed'});
+const socketCap=8;
+const checkInterval=60000;
+const origins=env.CORS_ORIGIN.split(',').map(x=>x.trim());
+export function getConnectedSocketCount(){return [...userSockets.values()].reduce((n,s)=>n+s.size,0)}
+export function decodeWsToken(token,secret=env.JWT_SECRET){
+ try{
+  const p=jwt.verify(token,secret,{algorithms:['HS256']});
+  if(p.type!=='tenant'||p.scope==='PLATFORM'||![p.userId,p.companyId,p.sessionId].every(v=>typeof v==='string'&&UUID.test(v))||!Number.isFinite(p.exp)||p.exp*1000<=Date.now())return null;
+  return {userId:p.userId,companyId:p.companyId,sessionId:p.sessionId,expiresAt:p.exp*1000};
+ }catch{return null}
 }
-
-export function emitToUser(companyId, userId, event, data) {
-  const conns = userSockets.get(userId);
-  if (!conns || conns.size === 0) return 0;
-  const payload = JSON.stringify({ event, data, timestamp: new Date().toISOString() });
-  let sent = 0;
-  for (const conn of conns) {
-    if (conn.companyId === companyId && conn.socket.readyState === 1) {
-      conn.socket.send(payload);
-      sent += 1;
-    }
-  }
-  return sent;
+export async function activeWsSession(db,p,now=new Date()){
+ if(!p||p.expiresAt<=now.getTime())return false;
+ return Boolean(await db.session.findFirst({where:{id:p.sessionId,userId:p.userId,revokedAt:null,expiresAt:{gt:now},user:{id:p.userId,companyId:p.companyId,status:'ACTIVE',deletedAt:null,scope:{not:'PLATFORM'},company:{id:p.companyId,deletedAt:null,status:{in:['ACTIVE','TRIAL','PENDING']}}}},select:{id:true}}));
 }
-
-export function emitToUsers(companyId, userIds, event, data) {
-  let total = 0;
-  const unique = new Set(userIds);
-  for (const uid of unique) {
-    total += emitToUser(companyId, uid, event, data);
-  }
-  return total;
+const close=(s,code=4001,reason='Unauthorized')=>{if(s.readyState===1)s.close(code,reason)};
+function notifyConnection(conn){
+ if(conn.checking||conn.socket.readyState!==1||Date.now()-conn.lastSignal<750)return;
+ conn.checking=true;
+ void (async()=>{
+  try{
+   if(!await conn.isActive()){close(conn.socket);return}
+   if(conn.socket.readyState===1&&conn.socket.bufferedAmount<65536){conn.socket.send(signal);conn.lastSignal=Date.now()}
+  }catch{close(conn.socket,1011,'Session unavailable')}
+  finally{conn.checking=false}
+ })();
 }
-
-async function authenticateWsToken(token) {
-  if (!token) return null;
-  try {
-    const decoded = jwt.verify(token, env.JWT_SECRET);
-    if (!decoded?.userId || !decoded?.companyId || decoded.type !== 'tenant' || !decoded.sessionId || decoded?.scope === 'PLATFORM') {
-      return null;
-    }
-
-    const user = await prisma.user.findFirst({
-      where: { id: decoded.userId, companyId: decoded.companyId, deletedAt: null, status: 'ACTIVE' },
-      select: { id: true, name: true, email: true, companyId: true },
-    });
-    if (!user) return null;
-
-    if (decoded.sessionId) {
-      const session = await prisma.session.findFirst({
-        where: { id: decoded.sessionId, userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } },
-        select: { id: true },
-      });
-      if (!session) return null;
-    }
-
-    const company = await prisma.company.findFirst({
-      where: { id: user.companyId, deletedAt: null, status: { in: ['ACTIVE', 'TRIAL', 'PENDING'] } },
-      select: { id: true },
-    });
-    if (!company) return null;
-
-    return user;
-  } catch {
-    return null;
-  }
+function localSignal(companyId,userId){
+ const conns=userSockets.get(userId);
+ if(conns)for(const conn of conns)if(conn.companyId===companyId)notifyConnection(conn);
 }
+// Only UUID routing metadata crosses Redis. No message text, entity IDs or credentials.
+export function emitToUser(companyId,userId){
+ if(!UUID.test(companyId||'')||!UUID.test(userId||''))return;
+ localSignal(companyId,userId);
+ if(redis.status==='ready')void redis.publish(CHANNEL,JSON.stringify({instance,companyId,userId})).catch(()=>{});
+}
+export function emitToUsers(companyId,userIds){for(const id of new Set(userIds))emitToUser(companyId,id)}
 
-export async function registerWsPlugin(fastify) {
-  await fastify.register(fastifyWebsocket);
-
-  fastify.get('/api/v1/ws', { websocket: true }, async (socket, req) => {
-    const token =
-      req.query?.token ||
-      (req.headers.authorization?.startsWith('Bearer ')
-        ? req.headers.authorization.slice(7)
-        : '');
-
-    const user = await authenticateWsToken(token);
-    if (!user) {
-      socket.close(4001, 'Unauthorized WebSocket connection');
-      return;
-    }
-
-    const connEntry = { socket, companyId: user.companyId };
-    if (!userSockets.has(user.id)) userSockets.set(user.id, new Set());
-    userSockets.get(user.id).add(connEntry);
-
-    socket.send(
-      JSON.stringify({
-        event: 'ws:connected',
-        data: { userId: user.id, companyId: user.companyId },
-      })
-    );
-
-    socket.on('message', async (raw) => {
-      try {
-        const msg = JSON.parse(String(raw));
-        if (!msg?.event) return;
-
-        if (msg.event === 'chat:send') {
-          const { conversationId, body, replyToId = null, clientMessageId = null } = msg.data || {};
-          if (!conversationId || !body || !String(body).trim()) return;
-
-          const participant = await prisma.conversationParticipant.findFirst({
-            where: {
-              conversationId,
-              companyId: user.companyId,
-              userId: user.id,
-              leftAt: null,
-            },
-          });
-          if (!participant) {
-            socket.send(JSON.stringify({ event: 'ws:error', data: { code: 'FORBIDDEN', message: 'Not a participant' } }));
-            return;
-          }
-
-          const saved = await prisma.$transaction(async (tx) => {
-            const created = await tx.conversationMessage.create({
-              data: {
-                companyId: user.companyId,
-                conversationId,
-                senderId: user.id,
-                body: String(body).trim(),
-                replyToId: replyToId || null,
-              },
-            });
-            await tx.conversation.update({
-              where: { id: conversationId },
-              data: { lastMessageAt: created.createdAt },
-            });
-            await tx.conversationParticipant.update({
-              where: { id: participant.id },
-              data: { lastReadAt: created.createdAt },
-            });
-            return created;
-          });
-
-          const members = await prisma.conversationParticipant.findMany({
-            where: { conversationId, companyId: user.companyId, leftAt: null },
-            select: { userId: true },
-          });
-
-          emitToUsers(
-            user.companyId,
-            members.map((m) => m.userId),
-            'chat:message',
-            {
-              message: { ...saved, sender: { id: user.id, name: user.name, email: user.email } },
-              clientMessageId,
-            }
-          );
-        } else if (msg.event === 'chat:read') {
-          const { conversationId } = msg.data || {};
-          if (!conversationId) return;
-          await prisma.conversationParticipant.updateMany({
-            where: { conversationId, companyId: user.companyId, userId: user.id, leftAt: null },
-            data: { lastReadAt: new Date() },
-          });
-        } else if (msg.event === 'chat:typing') {
-          const { conversationId, isTyping = true } = msg.data || {};
-          if (!conversationId) return;
-          const members = await prisma.conversationParticipant.findMany({
-            where: { conversationId, companyId: user.companyId, leftAt: null },
-            select: { userId: true },
-          });
-          if (!members.some((m) => m.userId === user.id)) return;
-          emitToUsers(
-            user.companyId,
-            members.filter((m) => m.userId !== user.id).map((m) => m.userId),
-            'chat:typing',
-            { conversationId, userId: user.id, userName: user.name, isTyping }
-          );
-        }
-      } catch {
-        socket.send(JSON.stringify({ event: 'ws:error', data: { code: 'BAD_MESSAGE', message: 'Invalid WS message' } }));
-      }
-    });
-
-    socket.on('close', () => {
-      const set = userSockets.get(user.id);
-      if (set) {
-        set.delete(connEntry);
-        if (set.size === 0) userSockets.delete(user.id);
-      }
-    });
+export async function registerWsPlugin(fastify,{db=prisma,sessionCheck=activeWsSession,subscribe=env.NODE_ENV==='production',recheckMs=checkInterval}={}){
+ await fastify.register(fastifyWebsocket,{options:{maxPayload:4096,perMessageDeflate:false}});
+ let subscriber;
+ // Separate nonblocking subscriber; REST polling is the fallback when pub/sub is unavailable.
+ if(subscribe){
+  fastify.addHook('onReady',async()=>{
+   try{
+    subscriber=redis.duplicate();subscriber.on('error',()=>{});
+    subscriber.on('message',(channel,raw)=>{if(channel!==CHANNEL||raw.length>512)return;try{const p=JSON.parse(raw);if(p.instance!==instance&&UUID.test(p.companyId||'')&&UUID.test(p.userId||''))localSignal(p.companyId,p.userId)}catch{}});
+    await subscriber.connect();await subscriber.subscribe(CHANNEL);
+   }catch{fastify.log.warn('Realtime subscriber unavailable; authenticated REST refresh remains available')}
   });
+  fastify.addHook('onClose',async()=>subscriber?.disconnect());
+ }
+ fastify.get('/api/v1/ws',{websocket:true,preValidation:async(req,reply)=>{
+  // Avoid URL credentials and cross-origin browser connections. Non-browser clients use Authorization.
+  const origin=req.headers.origin;
+  if(req.url.includes('?')||(origin&&!origins.includes(origin)&&!(env.NODE_ENV!=='production'&&/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))))return reply.code(403).send({success:false,message:'Invalid WebSocket request'});
+ }},(socket,req)=>{
+  let conn,authenticating=false,closed=false,expiryTimer,periodic;
+  const authTimer=setTimeout(()=>close(socket,4001,'Authentication required'),5000);
+  const cleanup=()=>{closed=true;clearTimeout(authTimer);clearTimeout(expiryTimer);clearTimeout(periodic);if(conn){const s=userSockets.get(conn.userId);s?.delete(conn);if(s?.size===0)userSockets.delete(conn.userId)}};
+  socket.once('close',cleanup);socket.on('error',()=>{cleanup();socket.terminate()});
+  const authenticate=async token=>{
+   if(authenticating||conn||closed){close(socket,1008,'Unexpected frame');return}
+   authenticating=true;
+   try{
+    const p=decodeWsToken(token);
+    if(!p||!await sessionCheck(db,p)){close(socket);return}
+    if(closed||socket.readyState!==1)return;
+    let set=userSockets.get(p.userId);
+    if(set?.size>=socketCap){close(socket,1008,'Connection limit');return}
+    if(!set){set=new Set();userSockets.set(p.userId,set)}
+    conn={...p,socket,isActive:()=>sessionCheck(db,p),checking:false,lastSignal:0};
+    set.add(conn);clearTimeout(authTimer);
+    expiryTimer=setTimeout(()=>close(socket),Math.max(0,p.expiresAt-Date.now()));
+    const check=async()=>{try{if(!await conn.isActive()){close(socket);return}}catch{close(socket,1011,'Session unavailable');return}
+     if(!closed&&socket.readyState===1)periodic=setTimeout(check,recheckMs+Math.floor(Math.random()*Math.min(recheckMs,10000)));};
+    periodic=setTimeout(check,recheckMs+Math.floor(Math.random()*Math.min(recheckMs,10000)));
+    socket.send(JSON.stringify({event:'ws:connected'}));
+   }catch{close(socket,1011,'Session unavailable')}
+  };
+  // Install listeners synchronously so the first authentication frame cannot be lost.
+  socket.on('message',raw=>{
+   if(conn||authenticating){close(socket,1008,'Read-only notification channel');return}
+   try{const m=JSON.parse(String(raw));if(m.event!=='ws:authenticate'||typeof m.token!=='string'){close(socket,1008,'Authentication required');return}void authenticate(m.token)}
+   catch{close(socket,1008,'Invalid frame')}
+  });
+  const header=req.headers.authorization;
+  if(header?.startsWith('Bearer '))void authenticate(header.slice(7));
+ });
 }
