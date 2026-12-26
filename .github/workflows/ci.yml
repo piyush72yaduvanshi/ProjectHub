@@ -246,3 +246,43 @@ jobs:
           docker stop projecthub-cache >/dev/null
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/v1/tenant/projects)" = 503
           echo 'Production image, migration, SPA proxy, shared Redis rate limit and dependency outage behavior verified.'
+
+  vector-retrieval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg16
+        env:
+          POSTGRES_USER: projecthub_vector
+          POSTGRES_PASSWORD: isolated_vector_test_password
+          POSTGRES_DB: projecthub_vector_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U projecthub_vector -d projecthub_vector_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://projecthub_vector:isolated_vector_test_password@127.0.0.1:5432/projecthub_vector_ci?schema=public
+      JWT_SECRET: isolated_vector_ci_jwt_secret_2026
+      PROJECTHUB_VECTOR_DB_TEST: "true"
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - name: Provision optional vector storage in disposable database
+        run: |
+          docker run --rm -i --network host postgres:16-alpine psql "${DATABASE_URL%\?schema=public}" -v ON_ERROR_STOP=1 < prisma/optional/rag-vector.sql
+      - run: node --test test/workspace.vector.test.js

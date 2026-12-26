@@ -26,7 +26,7 @@ export function validateVectors(data,count){
  return result;
 }
 export async function embedBatch(input,{apiKey,model='text-embedding-3-small',fetchImpl=globalThis.fetch}){
- if(!apiKey||!['text-embedding-3-small','text-embedding-3-large'].includes(model)||input.length<2||input.length>MAX_CHUNKS+1)throw Error('Embedding configuration invalid');
+ if(!apiKey||!['text-embedding-3-small','text-embedding-3-large'].includes(model)||input.length<1||input.length>MAX_CHUNKS+1)throw Error('Embedding configuration invalid');
  const response=await fetchImpl('https://api.openai.com/v1/embeddings',{method:'POST',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},signal:AbortSignal.timeout(15000),body:JSON.stringify({model,input,encoding_format:'float'})});
  if(!response.ok)throw Error('Embedding provider unavailable');
  const json=await response.json();return validateVectors(json?.data,input.length);
@@ -38,7 +38,10 @@ export async function semanticAnswer(question,records,{sampled=false,apiKey,mode
  const vectors=await embed([redact(question),...candidates.sources.map(s=>s.title+'\n'+s.text)],{apiKey,model});
  const query=vectors[0];
  const semantic=candidates.sources.map((s,i)=>({...s,similarity:query.reduce((sum,x,j)=>sum+x*vectors[i+1][j],0)})).filter(s=>s.similarity>=0.42).sort((a,b)=>b.similarity-a.similarity);
- const lexical=retrieve(question,candidates.sources,6);
+ return fuseCandidates(question,candidates.sources,semantic,{sampled:sampled||candidates.sampled});
+}
+export function fuseCandidates(question,sources,semantic,{sampled=false}={}){
+ const lexical=retrieve(question,sources,6);
  // Reciprocal-rank fusion with abstention for zero lexical and low-similarity candidates.
  const scores=new Map(),all=new Map();
  [semantic,lexical].forEach(list=>list.forEach((s,i)=>{const k=key(s);all.set(k,s);scores.set(k,(scores.get(k)||0)+1/(20+i+1))}));
@@ -47,7 +50,7 @@ export async function semanticAnswer(question,records,{sampled=false,apiKey,mode
   const s=all.get(k),record=s.type+':'+s.recordId,n=counts.get(record)||0;if(n>=2)continue;
   counts.set(record,n+1);chosen.push(s);if(chosen.length===6)break;
  }
- const partial=sampled||candidates.sampled;
+ const partial=sampled;
  if(!chosen.length)return {...extractAnswer(question,[],{sampled:partial}),retrieval:'hybrid-vector'};
  const citations=chosen.map(({type,recordId,title,text,chunk},i)=>({ref:'S'+(i+1),type,recordId,title,excerpt:text,chunk}));
  return {answer:citations.map(c=>'['+c.ref+'] '+c.title+' — '+c.excerpt).join('\n\n'),citations,mode:'extractive-rag',retrieval:'hybrid-vector',grounded:true,sampled:partial};

@@ -292,6 +292,7 @@ export const tenantWorkspaceService = {
   updateSprint: (id,sprintId,data) => api.patch('/tenant/workspaces/'+id+'/sprints/'+sprintId,data),
   assistantCapabilities: id => api.get('/tenant/workspaces/'+id+'/assistant/capabilities'),
   ask: (id,data) => api.post('/tenant/workspaces/'+id+'/assistant',data,{timeout:50000}),
+  clearVectorCache: id=>api.delete('/tenant/workspaces/'+id+'/assistant/vector-cache'),
 };
 export const tenantDeliveryService={
  get:id=>api.get('/tenant/workspaces/'+id+'/delivery'),
