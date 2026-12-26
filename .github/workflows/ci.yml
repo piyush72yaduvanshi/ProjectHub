@@ -287,3 +287,18 @@ jobs:
           docker run --rm -i --network host postgres:16-alpine psql "${DATABASE_URL%\?schema=public}" -v ON_ERROR_STOP=1 < prisma/optional/rag-vector.sql
           docker run --rm -i --network host postgres:16-alpine psql "${DATABASE_URL%\?schema=public}" -v ON_ERROR_STOP=1 < prisma/optional/rag-corpus.sql
       - run: node --test test/workspace.vector.test.js test/workspace.corpus.test.js
+
+  launch-qualification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline 100k fixture qualification, telemetry gate and deployment rendering
+        run: node --test scripts/load/qualification.test.mjs deploy/render-release.test.mjs scripts/security/dependency-audit.test.mjs
+      - name: Runtime dependency advisory gate
+        run: node scripts/security/dependency-audit.mjs
