@@ -13,7 +13,7 @@ const lead=[...common,'tasks.manage','teams.read','designs.read','qa.read','veri
 const templates=[
  ['Business Development Executive',['intake.read','intake.manage','quotations.read','quotations.manage','projects.read','projects.create','calendar.read','calendar.manage']],
  ['Accounts & Finance',['finance.read','finance.manage','quotations.read','quotations.approve']],
- ['Development Head',[...lead,'projects.update','projects.transition','qa.signoff']],
+ ['Development Head',[...lead,'projects.update','projects.transition','qa.signoff','delivery.manage']],
  ['Backend Development Head',lead],
  ['Frontend Development Head',lead],
  ['QA & Testing Head',[...common,'qa.read','qa.manage','qa.signoff']],

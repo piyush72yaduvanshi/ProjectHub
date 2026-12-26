@@ -13,7 +13,9 @@ import {
   tenantExecutionService,
   tenantQaService,
 } from '../../api/tenantApi';
-import { ArrowRight, CheckCircle2, FileText, Palette, ShieldCheck, ListTodo, Bug, PackageCheck } from 'lucide-react';
+import DesignWorkspace from '../../components/tenant/DesignWorkspace';
+import QualityWorkspace from '../../components/tenant/QualityWorkspace';
+import { ArrowRight, CheckCircle2, FileText, ListTodo, PackageCheck } from 'lucide-react';
 
 const STAGES = [
   'INTAKE',
@@ -36,14 +38,11 @@ export default function TenantProjectWorkspacePage() {
   const [study, setStudy] = useState({ requirementsSummary: '', technicalFeasibility: '', risks: '', timelineEstimate: '' });
   const [doc, setDoc] = useState(null);
   const [docForm, setDocForm] = useState({ title: 'Technical Specification', content: '' });
-  const [designs, setDesigns] = useState([]);
-  const [designName, setDesignName] = useState('');
   const [tasks, setTasks] = useState([]);
   const [taskTitle, setTaskTitle] = useState('');
   const [qa, setQa] = useState({ testCases: [], testRuns: [], defects: [], signoffs: [] });
-  const [tcTitle, setTcTitle] = useState('');
-  const [defectTitle, setDefectTitle] = useState('');
   const [closureNotes, setClosureNotes] = useState('');
+  const [customerAcknowledgement,setCustomerAcknowledgement]=useState(false);
   const [comment, setComment] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -53,19 +52,17 @@ export default function TenantProjectWorkspacePage() {
     setLoading(true);
     setError('');
     try {
-      const [pRes, sRes, dRes, desRes, tRes, qRes] = await Promise.all([
+      const [pRes, sRes, dRes, tRes, qRes] = await Promise.all([
         tenantProjectsService.get(id),
         tenantLifecycleService.getStudy(id),
         tenantLifecycleService.getDocuments(id),
-        tenantLifecycleService.listDesigns(id),
         tenantExecutionService.listTasks(id),
-        tenantQaService.getOverview(id),
+        tenantQaService.getOverview(id).catch(()=>({data:{testCases:[],testRuns:[],defects:[],signoffs:[]}})),
       ]);
       setProject(pRes.data?.project || null);
       setMetrics(pRes.data?.metrics || {});
       if (sRes.data?.study) setStudy((prev) => ({ ...prev, ...sRes.data.study }));
       setDoc(dRes.data?.document || null);
-      setDesigns(desRes.data?.designs || []);
       setTasks(tRes.data?.tasks || []);
       setQa(qRes.data || { testCases: [], testRuns: [], defects: [], signoffs: [] });
     } catch (err) {
@@ -325,65 +322,7 @@ export default function TenantProjectWorkspacePage() {
               </div>
             )}
 
-            {tab === 'design' && (
-              <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
-                <div className="flex flex-wrap gap-2 justify-between items-center">
-                  <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-                    <Palette className="w-4 h-4 text-indigo-400" /> Designs & Verification
-                  </h2>
-                  <button
-                    onClick={async () => {
-                      const rev = await tenantLifecycleService.requestReview(id, { reason: 'Verification sign-off' });
-                      await tenantLifecycleService.decideReview(rev.data.review.id, { status: 'APPROVED' });
-                      setNotice('Verification review approved.');
-                      await loadWorkspace();
-                    }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" /> Record Verification Approval
-                  </button>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    value={designName}
-                    onChange={(e) => setDesignName(e.target.value)}
-                    placeholder="Design title (e.g., System Architecture)"
-                    className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
-                  />
-                  <button
-                    onClick={async () => {
-                      if (!designName.trim()) return;
-                      await tenantLifecycleService.createDesign(id, { name: designName });
-                      setDesignName('');
-                      await loadWorkspace();
-                    }}
-                    className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs"
-                  >
-                    Add Design
-                  </button>
-                </div>
-                <div className="space-y-2">
-                  {designs.map((d) => (
-                    <div key={d.id} className="flex items-center justify-between p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs">
-                      <div>
-                        <strong className="text-slate-100">{d.name}</strong> — {d.status}
-                      </div>
-                      {d.status !== 'APPROVED' && (
-                        <button
-                          onClick={async () => {
-                            await tenantLifecycleService.reviewDesign(d.id, { status: 'APPROVED', comment: 'Approved' });
-                            await loadWorkspace();
-                          }}
-                          className="px-2.5 py-1 rounded bg-emerald-600/20 text-emerald-300"
-                        >
-                          Approve Design
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {tab === 'design' && <DesignWorkspace key={id} projectId={id}/>}
 
             {tab === 'tasks' && (
               <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
@@ -431,84 +370,7 @@ export default function TenantProjectWorkspacePage() {
               </div>
             )}
 
-            {tab === 'qa' && (
-              <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
-                <div className="flex justify-between items-center">
-                  <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-                    <Bug className="w-4 h-4 text-indigo-400" /> QA Test Cases & Defects
-                  </h2>
-                  <button
-                    onClick={async () => {
-                      await tenantQaService.signoff(id, { status: 'APPROVED', comments: 'QA verified' });
-                      setNotice('QA Signoff approved.');
-                      await loadWorkspace();
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs"
-                  >
-                    Approve QA Signoff
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="flex gap-2">
-                    <input
-                      value={tcTitle}
-                      onChange={(e) => setTcTitle(e.target.value)}
-                      placeholder="New test case..."
-                      className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
-                    />
-                    <button
-                      onClick={async () => {
-                        if (!tcTitle.trim()) return;
-                        await tenantQaService.createTestCase(id, { title: tcTitle });
-                        setTcTitle('');
-                        await loadWorkspace();
-                      }}
-                      className="px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs"
-                    >
-                      Add TC
-                    </button>
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      value={defectTitle}
-                      onChange={(e) => setDefectTitle(e.target.value)}
-                      placeholder="Report defect..."
-                      className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
-                    />
-                    <button
-                      onClick={async () => {
-                        if (!defectTitle.trim()) return;
-                        await tenantQaService.createDefect(id, { title: defectTitle });
-                        setDefectTitle('');
-                        await loadWorkspace();
-                      }}
-                      className="px-3 py-2 rounded-lg bg-red-600 text-white text-xs"
-                    >
-                      Report Bug
-                    </button>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  {qa.defects?.map((d) => (
-                    <div key={d.id} className="flex items-center justify-between p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs">
-                      <span className="text-slate-100">{d.title} ({d.severity})</span>
-                      <select
-                        value={d.status}
-                        onChange={async (e) => {
-                          await tenantQaService.updateDefect(d.id, { status: e.target.value });
-                          await loadWorkspace();
-                        }}
-                        className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
-                      >
-                        {['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'FIXED', 'READY_FOR_RETEST', 'VERIFIED', 'REOPENED', 'CLOSED'].map((s) => (
-                          <option key={s} value={s}>{s}</option>
-                        ))}
-                      </select>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {tab === 'qa' && <QualityWorkspace key={id} projectId={id}/>}
 
             {tab === 'delivery' && (
               <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
@@ -522,11 +384,13 @@ export default function TenantProjectWorkspacePage() {
                   onChange={(e) => setClosureNotes(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
                 />
+                <p className="text-xs text-slate-400">Requires a released plan with current QA/review evidence and no unfinished work.</p>
+                <label className="block text-sm text-slate-300"><input type="checkbox" checked={customerAcknowledgement} onChange={e=>setCustomerAcknowledgement(e.target.checked)} className="mr-2"/> Customer acknowledgement received (manually recorded)</label>
                 <button
                   onClick={async () => {
-                    await tenantProjectsService.deliver(id, { closureNotes, customerAcknowledgement: true });
+                    try{await tenantProjectsService.deliver(id, { closureNotes, customerAcknowledgement });
                     setNotice('Project delivered and closed.');
-                    await loadWorkspace();
+                    await loadWorkspace();}catch(e){setError(e.message||'Delivery requirements not met')}
                   }}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium"
                 >

@@ -29,12 +29,14 @@ import {
 } from './module/tenant/sessions/sessions.routes.js';
 import tenantBillingRoutes from './module/tenant/billing/billing.routes.js';
 import tenantFinanceRoutes from './module/tenant/finance/finance.routes.js';
+import tenantDeliveryRoutes from './module/tenant/workspace/delivery.routes.js';
 import tenantWorkspaceRoutes from './module/tenant/workspace/workspace.routes.js';
 import tenantRagRoutes from './module/tenant/ai/rag.routes.js';
 import tenantCopilotRoutes from './module/tenant/ai/copilot.routes.js';
 import tenantProjectRoutes from './module/tenant/projects/projects.routes.js';
 import { tenantClientRoutes, tenantIntakeRoutes } from './module/tenant/intake/intake.routes.js';
 import tenantQuotationRoutes from './module/tenant/quotations/quotations.routes.js';
+import tenantDesignRoutes from './module/tenant/design/design.routes.js';
 import tenantLifecycleRoutes from './module/tenant/lifecycle/lifecycle.routes.js';
 import tenantExecutionRoutes from './module/tenant/execution/execution.routes.js';
 import tenantQaRoutes from './module/tenant/qa/qa.routes.js';
@@ -112,6 +114,7 @@ await fastify.register(tenantSessionRoutes, { prefix: '/api/v1/tenant/sessions' 
 await fastify.register(tenantNotificationRoutes, { prefix: '/api/v1/tenant/notifications' });
 await fastify.register(tenantBillingRoutes, { prefix: '/api/v1/tenant/billing' });
 await fastify.register(tenantFinanceRoutes,{prefix:'/api/v1/tenant/finance'});
+await fastify.register(tenantDeliveryRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantWorkspaceRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantRagRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantCopilotRoutes, { prefix: '/api/v1/tenant/ai' });
@@ -119,6 +122,7 @@ await fastify.register(tenantProjectRoutes, { prefix: '/api/v1/tenant/projects' 
 await fastify.register(tenantClientRoutes, { prefix: '/api/v1/tenant/clients' });
 await fastify.register(tenantIntakeRoutes, { prefix: '/api/v1/tenant/intake' });
 await fastify.register(tenantQuotationRoutes, { prefix: '/api/v1/tenant/quotations' });
+await fastify.register(tenantDesignRoutes, { prefix: '/api/v1/tenant' });
 await fastify.register(tenantLifecycleRoutes, { prefix: '/api/v1/tenant' });
 await fastify.register(tenantExecutionRoutes, { prefix: '/api/v1/tenant' });
 await fastify.register(tenantQaRoutes, { prefix: '/api/v1/tenant' });

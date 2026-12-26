@@ -1,6 +1,9 @@
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {Link,useParams} from 'react-router-dom';
 import {ArrowLeft,BarChart3,CalendarDays,CheckCircle2,Kanban,Plus,RefreshCw,Search,ShieldCheck,Sparkles,AlertTriangle} from 'lucide-react';
+import DesignWorkspace from '../../components/tenant/DesignWorkspace';
+import DeliveryWorkspace from '../../components/tenant/DeliveryWorkspace';
+import QualityWorkspace from '../../components/tenant/QualityWorkspace';
 import TenantLayout from '../../components/tenant/TenantLayout';
 import ProjectKnowledgeChat from '../../components/tenant/ProjectKnowledgeChat';
 import {tenantWorkspaceService as api} from '../../api/tenantApi';
@@ -35,7 +38,10 @@ function Workspace({id}){
   </header>
   {error&&<p role="alert" className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">{error}</p>}{notice&&<p role="status" className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm">{notice}</p>}
   {data.sampled&&<div className="text-xs text-amber-300 flex items-center gap-2"><AlertTriangle size={15}/> Showing 500 most recently updated authorized tasks. Metrics cover these records only.</div>}
-  <nav className="flex gap-2 border-b border-slate-800 pb-2 flex-wrap">{[['board','Kanban & backlog',Kanban],['sprints','Sprints',CalendarDays],['assistant','AI knowledge chat',Sparkles]].map(([key,label,Icon])=><button key={key} aria-pressed={tab===key} onClick={()=>setTab(key)} className={'flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm '+(tab===key?'bg-indigo-600 text-white':'hover:bg-slate-800 text-slate-300')}><Icon size={17}/>{label}</button>)}</nav>
+  <nav className="flex gap-2 border-b border-slate-800 pb-2 flex-wrap">{[['board','Kanban & backlog',Kanban],['sprints','Sprints',CalendarDays],...(data.capabilities.canReadTasks?[['delivery','Delivery planning',BarChart3]]:[]),...(data.capabilities.canReadDesigns?[['design','Design library',BarChart3]]:[]),...(data.capabilities.canReadQa?[['qa','QA testing',ShieldCheck]]:[]),['assistant','AI knowledge chat',Sparkles]].map(([key,label,Icon])=><button key={key} aria-pressed={tab===key} onClick={()=>setTab(key)} className={'flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm '+(tab===key?'bg-indigo-600 text-white':'hover:bg-slate-800 text-slate-300')}><Icon size={17}/>{label}</button>)}</nav>
+  {tab==='design'&&<DesignWorkspace key={id} projectId={id}/>}
+  {tab==='delivery'&&<DeliveryWorkspace key={id} projectId={id}/>}
+  {tab==='qa'&&<QualityWorkspace key={id} projectId={id}/>}
   {tab==='assistant'&&<ProjectKnowledgeChat key={id} projectId={id}/>}
   {tab==='board'&&(!data.capabilities.canReadTasks?<p className="text-slate-400 p-6 border border-slate-800 rounded-xl">Task records are not available to this role. Use the AI assistant for authorized project metadata.</p>:<>
     <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[['Work items',m.total,BarChart3,'text-indigo-300'],['Completed',m.done,CheckCircle2,'text-emerald-300'],['Blocked',m.blocked,AlertTriangle,'text-amber-300'],['Story points',m.completedPoints+' / '+m.points,Kanban,'text-cyan-300']].map(([l,v,I,color])=><div key={l} className="p-4 rounded-xl border border-slate-800 bg-slate-900/65"><div className={'flex items-center gap-2 text-xs '+color}><I size={16}/>{l}</div><div className="text-2xl font-bold text-white mt-2">{v}</div></div>)}</section>

@@ -142,6 +142,7 @@ export const tenantLifecycleService = {
     api.post(`/tenant/projects/${projectId}/documents/versions/${versionId}/verify`, { decision }),
   listDesigns: (projectId) => api.get(`/tenant/projects/${projectId}/designs`),
   createDesign: (projectId, data) => api.post(`/tenant/projects/${projectId}/designs`, data),
+  createDesignVersion: (designId,data) => api.post(`/tenant/designs/${designId}/versions`,data),
   reviewDesign: (designId, data) => api.post(`/tenant/designs/${designId}/review`, data),
   listApprovals: () => api.get('/tenant/approvals'),
   requestReview: (projectId, data) => api.post(`/tenant/projects/${projectId}/reviews`, data),
@@ -164,6 +165,7 @@ export const tenantQaService = {
   createTestCase: (projectId, data) => api.post(`/tenant/projects/${projectId}/test-cases`, data),
   createTestRun: (projectId, data) => api.post(`/tenant/projects/${projectId}/test-runs`, data),
   executeTestCase: (runId, data) => api.post(`/tenant/test-runs/${runId}/execute`, data),
+  completeRun: (runId) => api.post(`/tenant/test-runs/${runId}/complete`, {}),
   createDefect: (projectId, data) => api.post(`/tenant/projects/${projectId}/defects`, data),
   updateDefect: (defectId, data) => api.patch(`/tenant/defects/${defectId}`, data),
   signoff: (projectId, data) => api.post(`/tenant/projects/${projectId}/qa-signoff`, data),
@@ -287,4 +289,11 @@ export const tenantWorkspaceService = {
   updateSprint: (id,sprintId,data) => api.patch('/tenant/workspaces/'+id+'/sprints/'+sprintId,data),
   assistantCapabilities: id => api.get('/tenant/workspaces/'+id+'/assistant/capabilities'),
   ask: (id,data) => api.post('/tenant/workspaces/'+id+'/assistant',data,{timeout:35000}),
+};
+export const tenantDeliveryService={
+ get:id=>api.get('/tenant/workspaces/'+id+'/delivery'),
+ create:(id,path,data)=>api.post('/tenant/workspaces/'+id+'/delivery/'+path,data),
+ change:(id,path,data)=>api.patch('/tenant/workspaces/'+id+'/delivery/'+path,data),
+ remove:(id,path)=>api.delete('/tenant/workspaces/'+id+'/delivery/'+path),
+ readiness:(id,releaseId)=>api.get('/tenant/workspaces/'+id+'/delivery/releases/'+releaseId+'/readiness')
 };

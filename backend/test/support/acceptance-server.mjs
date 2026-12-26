@@ -17,6 +17,9 @@ const {redis}=await import('../../src/config/redis.js');
 const {default:authPlugin}=await import('../../src/plugins/auth.js');
 const {default:corsPlugin}=await import('../../src/plugins/cors.js');
 const {default:authRoutes}=await import('../../src/module/tenant/auth/auth.routes.js');
+const {default:deliveryRoutes}=await import('../../src/module/tenant/workspace/delivery.routes.js');
+const {default:designRoutes}=await import('../../src/module/tenant/design/design.routes.js');
+const {default:qaRoutes}=await import('../../src/module/tenant/qa/qa.routes.js');
 const {default:workspaceRoutes}=await import('../../src/module/tenant/workspace/workspace.routes.js');
 const {tenantIntakeRoutes,tenantClientRoutes}=await import('../../src/module/tenant/intake/intake.routes.js');
 const {default:financeRoutes}=await import('../../src/module/tenant/finance/finance.routes.js');
@@ -28,7 +31,7 @@ const {loginTenantUser}=await import('../../src/module/tenant/auth/auth.service.
 const suffix=randomUUID(),password=randomBytes(24).toString('base64url'),passwordHash=await bcrypt.hash(password,8);
 const allowed=['projects.read','tasks.read','documents.read','qa.read','intake.read','intake.manage','quotations.read','finance.read','finance.manage'];
 const permissions=await Promise.all(allowed.map(code=>db.permission.upsert({where:{code},update:{},create:{code,module:code.split('.')[0],action:code.split('.')[1]}})));
-const companies=[],admins=[],viewers=[],loadActors=[],bdes=[],customers=[],accounts=[];
+const companies=[],admins=[],viewers=[],loadActors=[],bdes=[],customers=[],accounts=[],reviewers=[];
 async function seedTenant(label,users=5){
  const c=await db.company.create({data:{name:'Acceptance '+label,slug:'acceptance-'+label+'-'+suffix,email:label+'-'+suffix+'@example.invalid',phone:'0000000000',status:'ACTIVE'}});
  companies.push(c.id);
@@ -41,7 +44,8 @@ async function seedTenant(label,users=5){
    await db.userRole.create({data:{companyId:c.id,userId:u.id,roleId:role.id}});
    return u;
  };
- const owner=await createUser('owner',adminRole),viewer=await createUser('viewer',viewerRole);
+ const owner=await createUser('owner',adminRole),viewer=await createUser('viewer',viewerRole),reviewer=await createUser('reviewer',adminRole);
+ reviewers.push({email:reviewer.email,password});
  const bdeRole=await db.role.create({data:{companyId:c.id,name:'Business Development Executive',slug:'business-development-executive',isSystem:false}});
  await db.rolePermission.createMany({data:permissions.filter(p=>['intake.read','intake.manage'].includes(p.code)).map(p=>({roleId:bdeRole.id,permissionId:p.id}))});
  const bde=await createUser('bde',bdeRole);
@@ -76,6 +80,9 @@ const app=Fastify({logger:false});
 await app.register(corsPlugin);await app.register(authPlugin);await registerWsPlugin(app);
 await app.register(authRoutes,{prefix:'/api/v1/auth'});
 await app.register(tenantNotificationRoutes,{prefix:'/api/v1/tenant/notifications'});
+await app.register(designRoutes,{prefix:'/api/v1/tenant'});
+await app.register(qaRoutes,{prefix:'/api/v1/tenant'});
+await app.register(deliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(workspaceRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(ragRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(tenantIntakeRoutes,{prefix:'/api/v1/tenant/intake'});
@@ -84,7 +91,7 @@ await app.register(customerRoutes,{prefix:'/api/v1/customer'});
 await app.register(financeRoutes,{prefix:'/api/v1/tenant/finance'});
 app.get('/acceptance-health',async()=>({ok:true}));
 await app.listen({host:'127.0.0.1',port:5000});
-await writeFile(process.env.ACCEPTANCE_FIXTURE,JSON.stringify({admins,viewers,bdes,customers,accounts}),{mode:0o600});
+await writeFile(process.env.ACCEPTANCE_FIXTURE,JSON.stringify({admins,viewers,bdes,customers,accounts,reviewers}),{mode:0o600});
 await writeFile(process.env.ACCEPTANCE_LOAD_FIXTURE,JSON.stringify({schemaVersion:1,baseUrl:'http://127.0.0.1:5000',expiresAt:new Date(Date.now()+12*60_000).toISOString(),accounts:loadActors}),{mode:0o600});
 console.log('Acceptance server ready with two synthetic tenants and ten distinct load accounts.');
 async function stop(){
