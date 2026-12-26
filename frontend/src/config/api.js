@@ -1,5 +1,5 @@
 import axios from 'axios';
-const baseURL=import.meta.env.VITE_API_URL||'http://localhost:5000/api/v1';
+const baseURL=(import.meta.env.VITE_API_URL||import.meta.env.VITE_API_BASE_URL||(import.meta.env.PROD?'/api/v1':'http://localhost:5000/api/v1'));
 const api=axios.create({baseURL,headers:{'Content-Type':'application/json'},timeout:15000});
 const refreshClient=axios.create({baseURL,headers:{'Content-Type':'application/json'},timeout:10000});
 let refreshing=null;

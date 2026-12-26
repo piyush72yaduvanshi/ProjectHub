@@ -98,21 +98,9 @@ export async function validateStageGate(project, toStage, metadata = {}, db = pr
       );
     }
   } else if (toStage === 'DOCUMENTATION') {
-    const studyApproval = await db.projectReview.findFirst({
-      where: {
-        companyId: project.companyId,
-        projectId: project.id,
-        type: 'FINAL_VERIFICATION',
-        status: 'APPROVED',
-        reason: { contains: 'STUDY' },
-      },
-      select: { id: true },
-    });
-    const studyEvent = await db.projectEvent.findFirst({
-      where: { companyId: project.companyId, projectId: project.id, eventType: 'STUDY_APPROVED' },
-      select: { id: true },
-    });
-    if (!studyApproval && !studyEvent) {
+    const latestStudy=await db.projectEvent.findFirst({where:{companyId:project.companyId,projectId:project.id,eventType:'STUDY_SAVED'},orderBy:[{createdAt:'desc'},{id:'desc'}]});
+    const approval=latestStudy&&await db.projectEvent.findFirst({where:{companyId:project.companyId,projectId:project.id,eventType:'STUDY_APPROVED',metadata:{path:['studyEventId'],equals:latestStudy.id},actorId:{not:latestStudy.actorId}},select:{id:true}});
+    if (!approval) {
       throw makeErr(
         'Study approval is required before moving to DOCUMENTATION',
         400,
@@ -153,15 +141,17 @@ export async function validateStageGate(project, toStage, metadata = {}, db = pr
       );
     }
   } else if (toStage === 'PUBLISHED') {
-    const approvedReview = await db.projectReview.findFirst({
+    const doc=await db.projectDocument.findFirst({where:{companyId:project.companyId,projectId:project.id,deletedAt:null,status:'VERIFIED'},select:{id:true,currentVersionNumber:true}});
+    const ver=doc&&await db.documentVersion.findFirst({where:{companyId:project.companyId,documentId:doc.id,versionNumber:doc.currentVersionNumber,status:'VERIFIED'},select:{id:true}});
+    const approvedReview = ver&&await db.projectReview.findFirst({
       where: {
         companyId: project.companyId,
         projectId: project.id,
-        status: 'APPROVED',
+        status: 'APPROVED',type:'FINAL_VERIFICATION',documentVersionId:ver.id,requestedById:{not:null},
       },
-      select: { id: true },
+      select: {id:true,reviewerId:true,requestedById:true},
     });
-    if (!approvedReview) {
+    if (!approvedReview||approvedReview.reviewerId===approvedReview.requestedById) {
       throw makeErr(
         'Verification approval is required before publishing the project',
         400,
@@ -240,13 +230,20 @@ export async function transitionProjectStage({
       throw makeErr(`Cannot transition an ${project.status} project`, 409, 'PROJECT_INACTIVE');
     }
 
+    const actorAccess=await getWorkspaceAccess(tx,{id:actorUserId,companyId},projectId);
+    const required=toStage==='PUBLISHED'?'projects.publish':toStage==='DELIVERED'?'delivery.manage':'projects.transition';
+    if(!actorAccess?.editable||!actorAccess.writable||!actorAccess.can(required))throw makeErr('Project edit scope and lifecycle permission required',403,'FORBIDDEN');
     if(toStage==='DELIVERED'){const access=await getWorkspaceAccess(tx,{id:actorUserId,companyId},projectId);if(!access?.canManageDelivery)throw makeErr('Project delivery permission and edit scope required',403,'FORBIDDEN');}
     await validateStageGate(project, toStage, metadata, tx);
 
     const now = new Date();
-    if(toStage === 'PUBLISHED') await publishVerifiedDocument(tx,project,actorUserId,now);
+    if(toStage === 'PUBLISHED'){
+      const versionId=await publishVerifiedDocument(tx,project,actorUserId,now);
+      const review=await tx.projectReview.findFirst({where:{companyId,projectId,type:'FINAL_VERIFICATION',status:'APPROVED',documentVersionId:versionId,requestedById:{not:null}},select:{reviewerId:true,requestedById:true}});
+      if(!review||review.reviewerId===review.requestedById)throw makeErr('Current published version requires independent final approval',409,'VERIFICATION_APPROVAL_REQUIRED');
+    }
     const updatedCount = await tx.project.updateMany({
-      where: { id: project.id, companyId, stage: project.stage },
+      where: { id: project.id, companyId, stage: project.stage,status:project.status,updatedAt:project.updatedAt },
       data: {
         stage: toStage,
         ...(toStage === 'DELIVERED' ? { status: 'COMPLETED', completedAt: now } : {}),

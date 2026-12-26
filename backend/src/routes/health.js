@@ -17,7 +17,8 @@ async function checkReadiness() {
   }
 
   try {
-    await minioClient.bucketExists(env.MINIO_BUCKET_DOCS);
+    const buckets=await Promise.all([minioClient.bucketExists(env.MINIO_BUCKET_DOCS),minioClient.bucketExists(env.MINIO_BUCKET_ASSETS)]);
+    if(!buckets.every(Boolean)) storageStatus="unhealthy";
   } catch {
     storageStatus = 'unhealthy';
   }

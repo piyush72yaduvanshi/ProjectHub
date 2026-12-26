@@ -19,7 +19,7 @@ export default function TenantApprovalsPage() {
       const res = await tenantLifecycleService.listApprovals();
       setApprovals(res.data?.approvals || []);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load approvals');
+      setError(err.message || err.response?.data?.message || 'Failed to load approvals');
     } finally {
       setLoading(false);
     }
@@ -34,7 +34,7 @@ export default function TenantApprovalsPage() {
       await tenantLifecycleService.decideReview(id, { status });
       await loadApprovals();
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to record decision');
+      setError(err.message || err.response?.data?.message || 'Failed to record decision');
     }
   };
 
@@ -78,7 +78,7 @@ export default function TenantApprovalsPage() {
                     <td className="px-4 py-3 text-slate-300">{rev.type}</td>
                     <td className="px-4 py-3 text-slate-200">{rev.status}</td>
                     <td className="px-4 py-3 text-right space-x-2">
-                      {rev.status === 'PENDING' && (
+                      {rev.canDecide && (
                         <>
                           <button onClick={() => handleDecision(rev.id, 'APPROVED')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600/20 text-emerald-300 text-xs">
                             <CheckCircle2 className="w-3.5 h-3.5" /> Approve

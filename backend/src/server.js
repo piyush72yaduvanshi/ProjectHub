@@ -71,6 +71,7 @@ import adminSupportRoutes from './module/admin/support/support.routes.js';
 
 // ─── Fastify Instance with Pino Logger ──────────────────────────────────────
 const fastify = Fastify({
+  trustProxy:env.TRUST_PROXY_HOPS||false,
   bodyLimit: 16 * 1024 * 1024, // 16MB cap for JSON/base64 uploads
   logger: {
     level: env.NODE_ENV === 'production' ? 'info' : 'debug',
@@ -164,13 +165,15 @@ fastify.addHook('onReady', async () => {
     await ensureBuckets();
     fastify.log.info('✅ MinIO Storage buckets verified & ready');
 
-    await connectRedis();
-    fastify.log.info('✅ Redis connected');
+    const redisConnected=await connectRedis();
+    if(!redisConnected && env.NODE_ENV==='production')throw Error('Required Redis connection unavailable');
+    if(redisConnected)fastify.log.info('✅ Redis connected');
 
     await ensurePhase4Permissions();
     startBillingJobScheduler();
   } catch (err) {
     fastify.log.error(err, '❌ Infrastructure connection error on boot');
+    if(env.NODE_ENV==='production')throw err;
   }
 });
 

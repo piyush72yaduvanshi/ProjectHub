@@ -11,16 +11,19 @@ import {
   requireTenantPermission,
 } from '../shared/tenant.helpers.js';
 import { checkCompanyLimit } from '../../billing/subscriptionLimits.js';
+import { scopedProject } from '../workspace/legacy-access.js';
+import { publicCapabilities } from '../workspace/access.js';
+import { loadPortalPolicy, portalProjectWhere, portalTaskWhere } from '../workspace/portal.js';
 import { LIFECYCLE_STAGES, transitionProjectStage } from './lifecycle.service.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function handleErr(err, req, reply, fallback) {
   req.log.error({ err }, fallback);
-  const status = err.statusCode || 500;
+  const status = err.statusCode || (['P2025','P2002','P2034'].includes(err.code)?409:500);
   return reply
     .code(status)
-    .send(errorResponse(err.code || 'INTERNAL_SERVER_ERROR', err.message || fallback));
+    .send(errorResponse(status===500?'INTERNAL_SERVER_ERROR':status===409?'CONFLICT':err.code||'REQUEST_FAILED', status===500?fallback:status===409&&!err.statusCode?'Record changed; refresh and retry':err.message||fallback));
 }
 
 export async function generateProjectCode(companyId, db = prisma) {
@@ -45,6 +48,11 @@ export default async function tenantProjectRoutes(fastify) {
     async (req, reply) => {
       try {
         const companyId = req.user.companyId;
+        const policy=await loadPortalPolicy(prisma,req.user);
+        const projectWhere=portalProjectWhere(policy);
+        if(!projectWhere)return reply.code(403).send(errorResponse('FORBIDDEN','Project access required'));
+        const fullWhere=portalProjectWhere(policy,'projects.read',{fullOnly:true});
+        const taskWhere=portalTaskWhere(policy);
         const now = new Date();
         const sevenDays = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
@@ -57,16 +65,16 @@ export default async function tenantProjectRoutes(fastify) {
           taskAgg,
         ] = await Promise.all([
           prisma.project.findMany({
-            where: { companyId, deletedAt: null },
+            where: projectWhere,
             select: { id: true, status: true, stage: true, targetEndDate: true },
           }),
           prisma.project.groupBy({
             by: ['stage'],
-            where: { companyId, deletedAt: null, status: { not: 'ARCHIVED' } },
+            where: { ...projectWhere, status: { not: 'ARCHIVED' } },
             _count: { _all: true },
           }),
           prisma.projectEvent.findMany({
-            where: { companyId },
+            where: { companyId, project:fullWhere, eventType:{in:['STAGE_TRANSITION','PROJECT_COMMENT','PROJECT_PUBLISHED']} },
             orderBy: { createdAt: 'desc' },
             take: 15,
             include: {
@@ -76,8 +84,7 @@ export default async function tenantProjectRoutes(fastify) {
           }),
           prisma.project.findMany({
             where: {
-              companyId,
-              deletedAt: null,
+              ...projectWhere,
               status: 'ACTIVE',
               targetEndDate: { gte: now, lte: sevenDays },
             },
@@ -87,8 +94,7 @@ export default async function tenantProjectRoutes(fastify) {
           }),
           prisma.project.findMany({
             where: {
-              companyId,
-              deletedAt: null,
+              ...projectWhere,
               OR: [
                 { ownerId: req.user.id },
                 { members: { some: { userId: req.user.id, isActive: true } } },
@@ -98,11 +104,11 @@ export default async function tenantProjectRoutes(fastify) {
             orderBy: { updatedAt: 'desc' },
             select: { id: true, code: true, name: true, stage: true, status: true, priority: true, targetEndDate: true },
           }),
-          prisma.task.groupBy({
+          taskWhere?prisma.task.groupBy({
             by: ['status'],
-            where: { companyId, deletedAt: null },
+            where: taskWhere,
             _count: { _all: true },
-          }),
+          }):Promise.resolve([]),
         ]);
 
         const total = projects.length;
@@ -155,9 +161,11 @@ export default async function tenantProjectRoutes(fastify) {
         const status = req.query?.status ? String(req.query.status).toUpperCase() : undefined;
         const stage = req.query?.stage ? String(req.query.stage).toUpperCase() : undefined;
 
+        const policy=await loadPortalPolicy(prisma,req.user);
+        const scope=portalProjectWhere(policy);
+        if(!scope)return reply.code(403).send(errorResponse('FORBIDDEN','Project access required'));
         const where = {
-          companyId,
-          deletedAt: null,
+          ...scope,
           ...(status ? { status } : {}),
           ...(stage ? { stage } : {}),
           ...(search
@@ -165,7 +173,7 @@ export default async function tenantProjectRoutes(fastify) {
                 OR: [
                   { name: { contains: search, mode: 'insensitive' } },
                   { code: { contains: search, mode: 'insensitive' } },
-                  { description: { contains: search, mode: 'insensitive' } },
+                  
                 ],
               }
             : {}),
@@ -177,10 +185,9 @@ export default async function tenantProjectRoutes(fastify) {
             orderBy: { createdAt: 'desc' },
             skip: (page - 1) * limit,
             take: limit,
-            include: {
-              owner: { select: { id: true, name: true, email: true } },
-              client: { select: { id: true, name: true } },
-              _count: { select: { members: true, tasks: true, defects: true } },
+            select: {
+              id:true,name:true,code:true,stage:true,status:true,priority:true,startDate:true,targetEndDate:true,createdAt:true,updatedAt:true,visibility:true,
+              owner:{select:{id:true,name:true}},client:{select:{id:true,name:true}},
             },
           }),
           prisma.project.count({ where }),
@@ -252,6 +259,8 @@ export default async function tenantProjectRoutes(fastify) {
             }
           }
 
+          if(!await tx.user.findFirst({where:{id:ownerId,companyId,status:'ACTIVE',deletedAt:null},select:{id:true}}))
+            throw Object.assign(new Error('Owner not found in this company'),{statusCode:404,code:'NOT_FOUND'});
           const code = await generateProjectCode(companyId, tx);
           const created = await tx.project.create({
             data: {
@@ -336,7 +345,7 @@ export default async function tenantProjectRoutes(fastify) {
   // Get full project details + computed task progress
   fastify.get(
     '/:id',
-    { preHandler: [fastify.authenticate, requireTenantPermission('projects.read')] },
+    { preHandler: [fastify.authenticate, requireTenantPermission('projects.read'), scopedProject('projects.read',{param:'id',full:false})] },
     async (req, reply) => {
       try {
         const { id } = req.params;
@@ -344,14 +353,16 @@ export default async function tenantProjectRoutes(fastify) {
           return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'Invalid project ID'));
         }
 
+        const access=req.projectAccess;
+        if(access.scope!=='project') return reply.code(200).send(successResponse({project:access.project,metrics:{},capabilities:publicCapabilities(access),stages:LIFECYCLE_STAGES},'Project details retrieved'));
         const project = await prisma.project.findFirst({
           where: { id, companyId: req.user.companyId, deletedAt: null },
           include: {
             owner: { select: { id: true, name: true, email: true } },
             createdBy: { select: { id: true, name: true, email: true } },
-            client: true,
+            client: {select:{id:true,name:true}},
             members: {
-              where: { isActive: true },
+              where: { isActive: true,leftAt:null,companyId:req.user.companyId },
               include: { user: { select: { id: true, name: true, email: true, status: true } } },
             },
             stageHistory: {
@@ -359,21 +370,22 @@ export default async function tenantProjectRoutes(fastify) {
               include: { changedBy: { select: { id: true, name: true, email: true } } },
             },
             projectEvents: {
+              where:{eventType:{in:['PROJECT_COMMENT','STAGE_TRANSITION','PROJECT_PUBLISHED']}},
               orderBy: { createdAt: 'desc' },
               take: 30,
               include: { actor: { select: { id: true, name: true, email: true } } },
             },
-            reviews: {
+            reviews: access.can('verification.review')||access.can('projects.update')?{
               orderBy: { createdAt: 'desc' },
               include: { reviewer: { select: { id: true, name: true, email: true } } },
-            },
-            qaSignoffs: {
+            }:false,
+            qaSignoffs: access.canReadQa?{
               orderBy: { createdAt: 'desc' },
               include: {
                 requestedBy: { select: { id: true, name: true } },
                 reviewedBy: { select: { id: true, name: true } },
               },
-            },
+            }:false,
           },
         });
 
@@ -382,21 +394,21 @@ export default async function tenantProjectRoutes(fastify) {
         }
 
         const [taskTotal, taskDone, openDefects, docCount, designCount] = await Promise.all([
-          prisma.task.count({
-            where: { projectId: id, companyId: req.user.companyId, deletedAt: null, status: { not: 'CANCELLED' } },
-          }),
-          prisma.task.count({
-            where: { projectId: id, companyId: req.user.companyId, deletedAt: null, status: 'COMPLETED' },
-          }),
-          prisma.defect.count({
+          access.canReadTasks?prisma.task.count({
+            where: { ...access.taskWhere,status: { not: 'CANCELLED' } },
+          }):0,
+          access.canReadTasks?prisma.task.count({
+            where: { ...access.taskWhere,status: 'COMPLETED' },
+          }):0,
+          access.canReadQa?prisma.defect.count({
             where: { projectId: id, companyId: req.user.companyId, status: { notIn: ['VERIFIED', 'CLOSED'] } },
-          }),
-          prisma.projectDocument.count({
+          }):0,
+          access.canReadDocs?prisma.projectDocument.count({
             where: { projectId: id, companyId: req.user.companyId, deletedAt: null },
-          }),
-          prisma.design.count({
+          }):0,
+          access.canReadDesigns?prisma.design.count({
             where: { projectId: id, companyId: req.user.companyId },
-          }),
+          }):0,
         ]);
 
         const progressPercent = taskTotal > 0 ? Math.round((taskDone / taskTotal) * 100) : 0;
@@ -405,6 +417,7 @@ export default async function tenantProjectRoutes(fastify) {
           successResponse(
             {
               project,
+              capabilities:publicCapabilities(access),
               metrics: {
                 taskTotal,
                 taskDone,
@@ -427,7 +440,7 @@ export default async function tenantProjectRoutes(fastify) {
   // Edit project details
   fastify.patch(
     '/:id',
-    { preHandler: [fastify.authenticate, requireTenantPermission('projects.update')] },
+    { preHandler: [fastify.authenticate, requireTenantPermission('projects.update'), scopedProject('projects.update',{param:'id',write:true})] },
     async (req, reply) => {
       try {
         const { id } = req.params;
@@ -445,8 +458,15 @@ export default async function tenantProjectRoutes(fastify) {
         const { name, description, priority, status, visibility, startDate, targetEndDate, ownerId, clientId } =
           req.body || {};
 
+        if((ownerId!==undefined||clientId!==undefined||visibility!==undefined)&&!req.projectAccess.admin&&!req.projectAccess.owner)
+          return reply.code(403).send(errorResponse('FORBIDDEN','Only the project owner or administrator may change ownership, client or visibility'));
+        if(ownerId!==undefined&&(!UUID_REGEX.test(ownerId||'')||!await prisma.user.findFirst({where:{id:ownerId,companyId:req.user.companyId,status:'ACTIVE',deletedAt:null},select:{id:true}})))
+          return reply.code(400).send(errorResponse('VALIDATION_ERROR','Invalid project owner'));
+        if(clientId!==undefined&&clientId!==null&&(!UUID_REGEX.test(clientId||'')||!await prisma.client.findFirst({where:{id:clientId,companyId:req.user.companyId},select:{id:true}})))
+          return reply.code(400).send(errorResponse('VALIDATION_ERROR','Invalid project client'));
+        if(status==='COMPLETED')return reply.code(409).send(errorResponse('CONFLICT','Use the verified delivery workflow to complete a project'));
         const updated = await prisma.project.update({
-          where: { id },
+          where: { id,companyId:req.user.companyId,updatedAt:existing.updatedAt },
           data: {
             ...(name !== undefined ? { name: String(name).trim() } : {}),
             ...(description !== undefined ? { description: description ? String(description).trim() : null } : {}),
@@ -482,7 +502,7 @@ export default async function tenantProjectRoutes(fastify) {
   // Archive / Restore project
   fastify.post(
     '/:id/archive',
-    { preHandler: [fastify.authenticate, requireTenantPermission('projects.archive')] },
+    { preHandler: [fastify.authenticate, requireTenantPermission('projects.archive'), scopedProject('projects.archive',{param:'id',write:true,ownerOnly:true,allowClosed:true})] },
     async (req, reply) => {
       try {
         const { id } = req.params;
@@ -507,7 +527,7 @@ export default async function tenantProjectRoutes(fastify) {
 
   fastify.post(
     '/:id/restore',
-    { preHandler: [fastify.authenticate, requireTenantPermission('projects.archive')] },
+    { preHandler: [fastify.authenticate, requireTenantPermission('projects.archive'), scopedProject('projects.archive',{param:'id',write:true,ownerOnly:true,allowClosed:true})] },
     async (req, reply) => {
       try {
         const { id } = req.params;
@@ -533,17 +553,17 @@ export default async function tenantProjectRoutes(fastify) {
   // Add / Remove project member
   fastify.post(
     '/:id/members',
-    { preHandler: [fastify.authenticate, requireTenantPermission('projects.update')] },
+    { preHandler: [fastify.authenticate, requireTenantPermission('projects.update'), scopedProject('projects.update',{param:'id',write:true,ownerOnly:true})] },
     async (req, reply) => {
       try {
         const { id } = req.params;
         const { userId, access = 'EDIT' } = req.body || {};
-        if (!UUID_REGEX.test(id) || !UUID_REGEX.test(userId || '')) {
+        if (!UUID_REGEX.test(id) || !UUID_REGEX.test(userId || '') || !['VIEW','EDIT','ADMIN'].includes(access)) {
           return reply.code(400).send(errorResponse('VALIDATION_ERROR', 'Valid project and user ID required'));
         }
         const [project, user] = await Promise.all([
           prisma.project.findFirst({ where: { id, companyId: req.user.companyId, deletedAt: null } }),
-          prisma.user.findFirst({ where: { id: userId, companyId: req.user.companyId, deletedAt: null } }),
+          prisma.user.findFirst({ where: { id: userId, companyId: req.user.companyId, deletedAt: null,status:'ACTIVE' } }),
         ]);
         if (!project || !user) {
           return reply.code(404).send(errorResponse('NOT_FOUND', 'Project or user not found'));
@@ -577,7 +597,7 @@ export default async function tenantProjectRoutes(fastify) {
   // Centralized Lifecycle Stage Transition
   fastify.post(
     '/:id/transition',
-    { preHandler: [fastify.authenticate, requireTenantPermission('projects.transition')] },
+    { preHandler: [fastify.authenticate, requireTenantPermission('projects.transition'), scopedProject('projects.transition',{param:'id',write:true})] },
     async (req, reply) => {
       try {
         const { id } = req.params;
@@ -610,7 +630,7 @@ export default async function tenantProjectRoutes(fastify) {
   // Final Delivery & Handover (QA -> DELIVERED)
   fastify.post(
     '/:id/delivery',
-    { preHandler: [fastify.authenticate, requireTenantPermission('delivery.manage')] },
+    { preHandler: [fastify.authenticate, requireTenantPermission('delivery.manage'), scopedProject('delivery.manage',{param:'id',write:true})] },
     async (req, reply) => {
       try {
         const { id } = req.params;
@@ -645,7 +665,7 @@ export default async function tenantProjectRoutes(fastify) {
   // Project Comments
   fastify.post(
     '/:id/comments',
-    { preHandler: [fastify.authenticate, requireTenantPermission('projects.read')] },
+    { preHandler: [fastify.authenticate, requireTenantPermission('projects.read'), scopedProject('projects.read',{param:'id',full:true,write:true})] },
     async (req, reply) => {
       try {
         const { id } = req.params;

@@ -3,6 +3,7 @@
  * Connects: INTAKE -> QUOTATION -> STUDY -> DOCUMENTATION -> DESIGN -> VERIFICATION -> PUBLISHED -> EXECUTION -> QA -> DELIVERED
  */
 
+import { useAuth } from '../../context/AuthContext';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import TenantLayout from '../../components/tenant/TenantLayout';
@@ -35,6 +36,12 @@ export default function TenantProjectWorkspacePage() {
   const [project, setProject] = useState(null);
   const [metrics, setMetrics] = useState({});
   const [tab, setTab] = useState('overview');
+  const {user}=useAuth();
+  const [cap,setCap]=useState({});
+  const [reviewers,setReviewers]=useState([]);
+  const [reviewerId,setReviewerId]=useState('');
+  const [studyActor,setStudyActor]=useState(null);
+  const [moduleErrors,setModuleErrors]=useState([]);
   const [study, setStudy] = useState({ requirementsSummary: '', technicalFeasibility: '', risks: '', timelineEstimate: '' });
   const [doc, setDoc] = useState(null);
   const [docForm, setDocForm] = useState({ title: 'Technical Specification', content: '' });
@@ -51,22 +58,31 @@ export default function TenantProjectWorkspacePage() {
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     setError('');
+    setModuleErrors([]);
     try {
-      const [pRes, sRes, dRes, tRes, qRes] = await Promise.all([
-        tenantProjectsService.get(id),
-        tenantLifecycleService.getStudy(id),
-        tenantLifecycleService.getDocuments(id),
-        tenantExecutionService.listTasks(id),
-        tenantQaService.getOverview(id).catch(()=>({data:{testCases:[],testRuns:[],defects:[],signoffs:[]}})),
+      const pRes=await tenantProjectsService.get(id);
+      const c=pRes.data?.capabilities||{};
+      setCap(c);
+      setProject(pRes.data?.project||null);
+      setMetrics(pRes.data?.metrics||{});
+      const failures=[];
+      const safe=async(label,enabled,fn)=>{if(!enabled)return null;try{return await fn()}catch(e){failures.push(label+': '+(e.message||'Unable to load'));return null;}};
+      const [sRes,dRes,tRes,qRes,rRes]=await Promise.all([
+        safe('Study',c.canReadStudy,()=>tenantLifecycleService.getStudy(id)),
+        safe('Documentation',c.canReadDocs,()=>tenantLifecycleService.getDocuments(id)),
+        safe('Tasks',c.canReadTasks,()=>tenantExecutionService.listTasks(id)),
+        safe('QA',c.canReadQa,()=>tenantQaService.getOverview(id)),
+        safe('Reviewers',c.canRequestReview&&pRes.data?.project?.stage==='VERIFICATION',()=>tenantLifecycleService.listReviewers(id)),
       ]);
-      setProject(pRes.data?.project || null);
-      setMetrics(pRes.data?.metrics || {});
-      if (sRes.data?.study) setStudy((prev) => ({ ...prev, ...sRes.data.study }));
-      setDoc(dRes.data?.document || null);
-      setTasks(tRes.data?.tasks || []);
-      setQa(qRes.data || { testCases: [], testRuns: [], defects: [], signoffs: [] });
+      setStudy(prev=>({...prev,requirementsSummary:'',technicalFeasibility:'',risks:'',timelineEstimate:'',...(sRes?.data?.study||{})}));
+      setStudyActor(sRes?.data?.history?.find(e=>e.eventType==='STUDY_SAVED')?.actorId||null);
+      setDoc(dRes?.data?.document||null);
+      setTasks(tRes?.data?.tasks||[]);
+      setQa(qRes?.data||{testCases:[],testRuns:[],defects:[],signoffs:[]});
+      setReviewers(rRes?.data?.reviewers||[]);
+      setModuleErrors(failures);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load project workspace');
+      setError(err.message || err.response?.data?.message || 'Failed to load project workspace');
     } finally {
       setLoading(false);
     }
@@ -87,20 +103,21 @@ export default function TenantProjectWorkspacePage() {
       if (nextStage === 'PUBLISHED') {
         await tenantLifecycleService.publishProject(id, 'Published from workspace');
       } else if (nextStage === 'DELIVERED') {
-        await tenantProjectsService.deliver(id, { closureNotes, customerAcknowledgement: true });
+        setTab('delivery');return;
       } else {
         await tenantProjectsService.transition(id, { toStage: nextStage, reason: `Advanced to ${nextStage}` });
       }
       setNotice(`Project advanced to ${nextStage}.`);
       await loadWorkspace();
     } catch (err) {
-      setError(err.response?.data?.message || `Cannot advance to ${nextStage}`);
+      setError(err.message || err.response?.data?.message || `Cannot advance to ${nextStage}`);
     }
   };
 
   return (
     <TenantLayout>
       <div className="space-y-6 max-w-[1440px] mx-auto">
+        {moduleErrors.length>0&&<div className="p-3 rounded-lg bg-amber-500/10 text-amber-300 text-sm" role="status">{moduleErrors.join(' • ')}</div>}
         {error && <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-sm">{error}</div>}
         {notice && <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm">{notice}</div>}
 
@@ -118,7 +135,7 @@ export default function TenantProjectWorkspacePage() {
                 </p>
               </div>
               <Link to={`/workspace/projects/${id}/agile`} className="px-4 py-2 rounded-lg border border-indigo-400/40 text-indigo-200 text-sm">Agile board & AI chat</Link>
-              {nextStage && (
+              {nextStage && (nextStage==='PUBLISHED'?cap.canPublish:nextStage==='DELIVERED'?cap.canManageDelivery:cap.canTransition) && (
                 <button
                   onClick={handleAdvanceStage}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium"
@@ -157,7 +174,8 @@ export default function TenantProjectWorkspacePage() {
                 ['tasks', `Tasks (${tasks.length})`],
                 ['qa', `QA & Defects (${qa.defects?.length || 0})`],
                 ['delivery', 'Delivery'],
-              ].map(([key, label]) => (
+                ['verification','Verification'],
+              ].filter(([k])=>({overview:true,copilot:true,study:cap.canReadStudy,docs:cap.canReadDocs,design:cap.canReadDesigns,tasks:cap.canReadTasks,qa:cap.canReadQa,delivery:cap.canReadDelivery,verification:cap.canRequestReview&&project.stage==='VERIFICATION'})[k]).map(([key, label]) => (
                 <button
                   key={key}
                   onClick={() => setTab(key)}
@@ -170,7 +188,7 @@ export default function TenantProjectWorkspacePage() {
               ))}
             </div>
 
-            {tab === 'copilot' && <ProjectCopilot key={id} projectId={id} onUseDocument={(text)=>{ setDocForm(prev=>({...prev,content:text})); setTab('docs'); }} onUseStudy={(text)=>{setStudy(prev=>({...prev,requirementsSummary:text})); setTab('study');}} />}
+            {tab === 'copilot' && <ProjectCopilot key={id} projectId={id} onUseDocument={(text)=>{ if(!cap.canManageDocs)return;setDocForm(prev=>({...prev,content:text})); setTab('docs'); }} onUseStudy={(text)=>{if(!cap.canManageStudy)return;setStudy(prev=>({...prev,requirementsSummary:text})); setTab('study');}} />}
 
             {tab === 'overview' && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -195,12 +213,12 @@ export default function TenantProjectWorkspacePage() {
                     <input
                       value={comment}
                       onChange={(e) => setComment(e.target.value)}
-                      placeholder="Add project comment..."
+                      disabled={!cap.canComment} placeholder="Add project comment..."
                       className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
                     />
                     <button
                       onClick={async () => {
-                        if (!comment.trim()) return;
+                        if (!cap.canComment||!comment.trim()) return;
                         await tenantProjectsService.addComment(id, comment);
                         setComment('');
                         await loadWorkspace();
@@ -221,7 +239,7 @@ export default function TenantProjectWorkspacePage() {
               </div>
             )}
 
-            {tab === 'study' && (
+            {tab === 'study' && cap.canReadStudy && (
               <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
                 <h2 className="text-sm font-semibold text-slate-200">Study & Requirement Analysis</h2>
                 <textarea
@@ -247,20 +265,20 @@ export default function TenantProjectWorkspacePage() {
                 </div>
                 <div className="flex gap-2">
                   <button
-                    onClick={async () => {
-                      await tenantLifecycleService.saveStudy(id, study);
+                    disabled={!cap.canManageStudy||project.stage!=='STUDY'} onClick={async () => {
+                      try{await tenantLifecycleService.saveStudy(id, study);
                       setNotice('Study saved.');
-                      await loadWorkspace();
+                      await loadWorkspace();}catch(e){setError(e.message||'Study save failed')}
                     }}
                     className="px-4 py-2 rounded-lg bg-slate-800 text-slate-200 text-xs"
                   >
                     Save Study
                   </button>
                   <button
-                    onClick={async () => {
-                      await tenantLifecycleService.approveStudy(id, 'Study approved');
+                    disabled={!cap.canApproveStudy||!studyActor||studyActor===user?.id||project.stage!=='STUDY'} onClick={async () => {
+                      try{await tenantLifecycleService.approveStudy(id, 'Study approved');
                       setNotice('Study approved.');
-                      await loadWorkspace();
+                      await loadWorkspace();}catch(e){setError(e.message||'Study approval failed')}
                     }}
                     className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs"
                   >
@@ -270,7 +288,7 @@ export default function TenantProjectWorkspacePage() {
               </div>
             )}
 
-            {tab === 'docs' && (
+            {tab === 'docs' && cap.canReadDocs && (
               <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
                 <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
                   <FileText className="w-4 h-4 text-indigo-400" /> Document Versions ({doc?.status || 'NONE'})
@@ -289,10 +307,10 @@ export default function TenantProjectWorkspacePage() {
                     className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
                   />
                   <button
-                    onClick={async () => {
-                      await tenantLifecycleService.createDocumentVersion(id, docForm);
+                    disabled={!cap.canManageDocs||['PUBLISHED','LOCKED'].includes(doc?.status)} onClick={async () => {
+                      try{await tenantLifecycleService.createDocumentVersion(id, docForm);
                       setNotice('New document version created.');
-                      await loadWorkspace();
+                      await loadWorkspace();}catch(e){setError(e.message||'Document version failed')}
                     }}
                     className="w-fit px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs"
                   >
@@ -305,11 +323,11 @@ export default function TenantProjectWorkspacePage() {
                       <div>
                         <strong className="text-slate-100">v{v.versionNumber}</strong> — {v.status} ({v.changeSummary})
                       </div>
-                      {v.status === 'DRAFT' && (
+                      {cap.canApproveDocs&&v.createdById!==user?.id&&v.versionNumber===doc.currentVersionNumber&&v.status === 'DRAFT' && (
                         <button
                           onClick={async () => {
-                            await tenantLifecycleService.verifyDocumentVersion(id, v.id, 'APPROVED');
-                            await loadWorkspace();
+                            try{await tenantLifecycleService.verifyDocumentVersion(id, v.id, 'APPROVED');
+                            await loadWorkspace();}catch(e){setError(e.message||'Verification failed')}
                           }}
                           className="px-2.5 py-1 rounded bg-emerald-600/20 text-emerald-300"
                         >
@@ -322,9 +340,20 @@ export default function TenantProjectWorkspacePage() {
               </div>
             )}
 
-            {tab === 'design' && <DesignWorkspace key={id} projectId={id}/>}
+            {tab==='verification'&&cap.canRequestReview&&project.stage==='VERIFICATION'&&(
+              <section className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
+                <h2 className="text-sm font-semibold text-slate-100">Independent final verification</h2>
+                <p className="text-xs text-slate-400">Select an eligible reviewer. Approval applies only to the current verified document version.</p>
+                <label className="block text-xs text-slate-300">Reviewer
+                  <select className="mt-1 w-full rounded bg-slate-950 border border-slate-700 p-2" value={reviewerId} onChange={e=>setReviewerId(e.target.value)}><option value="">Choose a reviewer</option>{reviewers.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>
+                </label>
+                <button disabled={!reviewerId||doc?.status!=='VERIFIED'} className="px-4 py-2 rounded bg-indigo-600 text-white text-sm disabled:opacity-50" onClick={async()=>{try{await tenantLifecycleService.requestReview(id,{reviewerId,type:'FINAL_VERIFICATION'});setReviewerId('');setNotice('Verification requested.');await loadWorkspace()}catch(e){setError(e.message||'Review request failed')}}}>Request verification</button>
+                {project.reviews?.map(r=><div key={r.id} className="flex justify-between text-xs rounded bg-slate-950 p-3"><span>{r.reviewer?.name} · {r.type}</span><span>{r.status}</span></div>)}
+              </section>
+            )}
+            {tab === 'design' && cap.canReadDesigns && <DesignWorkspace key={id} projectId={id}/>}
 
-            {tab === 'tasks' && (
+            {tab === 'tasks' && cap.canReadTasks && (
               <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
                 <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
                   <ListTodo className="w-4 h-4 text-indigo-400" /> Execution Tasks
@@ -338,7 +367,7 @@ export default function TenantProjectWorkspacePage() {
                   />
                   <button
                     onClick={async () => {
-                      if (!taskTitle.trim()) return;
+                      if (!cap.canManageTasks||!taskTitle.trim()) return;
                       await tenantExecutionService.createTask(id, { title: taskTitle });
                       setTaskTitle('');
                       await loadWorkspace();
@@ -354,6 +383,7 @@ export default function TenantProjectWorkspacePage() {
                       <span className="text-slate-100 font-medium">{t.title}</span>
                       <select
                         value={t.status}
+                        disabled={!cap.canManageTasks&&!cap.canUpdateOwnTasks}
                         onChange={async (e) => {
                           await tenantExecutionService.updateTask(t.id, { status: e.target.value });
                           await loadWorkspace();
@@ -370,9 +400,9 @@ export default function TenantProjectWorkspacePage() {
               </div>
             )}
 
-            {tab === 'qa' && <QualityWorkspace key={id} projectId={id}/>}
+            {tab === 'qa' && cap.canReadQa && <QualityWorkspace key={id} projectId={id}/>}
 
-            {tab === 'delivery' && (
+            {tab === 'delivery' && cap.canReadDelivery && (
               <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
                 <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
                   <PackageCheck className="w-4 h-4 text-emerald-400" /> Final Delivery & Closure

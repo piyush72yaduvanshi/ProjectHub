@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import Fastify from 'fastify';
+const enabled=process.env.PROJECTHUB_DB_TEST==='true';
+
+test('legacy file authorization uses verified attachment access and denies broad deletion',async()=>{
+ const {fileReadWhere}=await import('../src/module/tenant/files/files.routes.js');
+ const p={companyId:'c',userId:'u',admin:false,has:k=>['files.read','files.delete','projects.read','designs.read','tasks.read'].includes(k),activeMember:{userId:'u'},activeAssignment:{userId:'u'}};
+ const read=fileReadWhere(p);
+ assert.equal(read.companyId,'c');assert.deepEqual(read.OR[0],{uploadedById:'u'});
+ assert.ok(read.OR[1].designVersions.some.design.project.AND);
+ assert.ok(read.OR[2].taskAttachments.some.task.project.AND);
+ assert.deepEqual(fileReadWhere(p,{deleteOnly:true}),{companyId:'c',deletedAt:null,uploadedById:'u'});
+ assert.equal(fileReadWhere({...p,has:()=>false}),null);
+ const {redis}=await import('../src/config/redis.js');redis.disconnect();
+});
+
+test('PostgreSQL: legacy project ACL, private files, independent review and current-version approval', {skip:!enabled},async()=>{
+ assert.equal(process.env.NODE_ENV,'test');
+ const url=new URL(process.env.DATABASE_URL);
+ assert.ok(['localhost','127.0.0.1'].includes(url.hostname)&&url.pathname==='/projecthub_db','Disposable CI database only');
+ const {prisma:db}=await import('../src/config/prisma.js');
+ const {redis}=await import('../src/config/redis.js');redis.disconnect();
+ const {default:projectRoutes}=await import('../src/module/tenant/projects/projects.routes.js');
+ const {default:lifecycleRoutes}=await import('../src/module/tenant/lifecycle/lifecycle.routes.js');
+ const {default:fileRoutes}=await import('../src/module/tenant/files/files.routes.js');
+ const {validateStageGate}=await import('../src/module/tenant/projects/lifecycle.service.js');
+ const {ensurePhase4Permissions}=await import('../src/module/tenant/shared/permissions.seed.js');
+ const app=Fastify();
+ const suffix=randomUUID();
+ try{
+  await ensurePhase4Permissions();
+  const c=await db.company.create({data:{name:'Legacy security CI',slug:'legacy-'+suffix,email:'legacy-'+suffix+'@example.invalid',phone:'0000000000',status:'ACTIVE'}});
+  const admin=await db.role.create({data:{companyId:c.id,name:'Admin',slug:'company-admin',isSystem:true}});
+  const memberRole=await db.role.create({data:{companyId:c.id,name:'Member',slug:'member'}});
+  const perms=await db.permission.findMany({where:{code:{in:['projects.read','projects.update','documents.read','files.read','files.delete','verification.review']}}});
+  await db.rolePermission.createMany({data:perms.map(p=>({roleId:memberRole.id,permissionId:p.id}))});
+  const makeUser=async(name,role)=>{
+   const u=await db.user.create({data:{companyId:c.id,name,email:name+'-'+suffix+'@example.invalid',status:'ACTIVE'}});
+   await db.userRole.create({data:{companyId:c.id,userId:u.id,roleId:role.id}});
+   return {...u,roles:[role],scope:'TENANT'};
+  };
+  const owner=await makeUser('owner',admin),reviewer=await makeUser('reviewer',admin),outsider=await makeUser('outsider',memberRole),viewer=await makeUser('viewer',memberRole);
+  const p=await db.project.create({data:{companyId:c.id,name:'Private project',code:'PRIVATE-'+suffix,ownerId:owner.id,createdById:owner.id,priority:1,stage:'STUDY'}});
+  await db.projectMember.create({data:{companyId:c.id,projectId:p.id,userId:viewer.id,access:'VIEW'}});
+  const asset=await db.fileAsset.create({data:{companyId:c.id,uploadedById:owner.id,originalName:'private.txt',mimeType:'text/plain',storageKey:'ci/'+suffix,kind:'DOCUMENT',sizeBytes:5n}});
+  const actors={owner,reviewer,outsider,viewer};
+  app.decorate('authenticate',async(req,reply)=>{req.user=actors[req.headers.authorization];if(!req.user)return reply.code(401).send({});});
+  await app.register(projectRoutes,{prefix:'/projects'});
+  await app.register(lifecycleRoutes);
+  await app.register(fileRoutes,{prefix:'/files'});
+  const send=(method,url,who='owner',payload)=>app.inject({method,url,headers:{authorization:who},...(payload?{payload}:{})});
+  const path='/projects/'+p.id;
+  const expect=async(promise,status)=>{const r=await promise;assert.equal(r.statusCode,status,r.body);return r.json().data};
+  assert.equal((await expect(send('GET','/projects','outsider'),200)).projects.length,0);
+  await expect(send('GET',path,'outsider'),404);
+  await expect(send('GET',path+'/study','outsider'),404);
+  await expect(send('GET',path+'/documents','outsider'),404);
+  await expect(send('PATCH',path,'viewer',{name:'No write'}),403);
+  await expect(send('GET',path,'viewer'),200);
+  assert.equal((await expect(send('GET','/files','viewer'),200)).files.length,0);
+  await expect(send('GET','/files/'+asset.id+'/download','viewer'),404);
+  await expect(send('DELETE','/files/'+asset.id,'viewer'),404);
+  const file=(await expect(send('GET','/files'),200)).files.find(f=>f.id===asset.id);
+  assert.ok(file);assert.equal(file.storageKey,undefined);
+  await expect(send('PUT',path+'/study','owner',{requirementsSummary:'Synthetic study'}),200);
+  await expect(send('POST',path+'/study/approve','owner',{}),409);
+  await expect(send('POST',path+'/study/approve','reviewer',{}),200);
+  await validateStageGate(p,'DOCUMENTATION',{},db);
+  await expect(send('PUT',path+'/study','owner',{requirementsSummary:'Changed study'}),200);
+  await assert.rejects(()=>validateStageGate(p,'DOCUMENTATION',{},db),/Study approval/);
+  await db.project.update({where:{id:p.id},data:{stage:'DOCUMENTATION'}});
+  const doc=(await expect(send('POST',path+'/documents/versions','owner',{content:'Technical specification'}),201)).version;
+  await expect(send('POST',path+'/documents/versions/'+doc.id+'/verify','owner',{decision:'APPROVED'}),409);
+  await expect(send('POST',path+'/documents/versions/'+doc.id+'/verify','reviewer',{decision:'APPROVED'}),200);
+  await db.project.update({where:{id:p.id},data:{stage:'VERIFICATION'}});
+  const request={reviewerId:reviewer.id,type:'FINAL_VERIFICATION'};
+  await expect(send('POST',path+'/reviews','owner',{...request,reviewerId:owner.id}),400);
+  await expect(send('POST',path+'/reviews','owner',{...request,reviewerId:outsider.id}),400);
+  const candidates=(await expect(send('GET',path+'/reviewers'),200)).reviewers;
+  assert.ok(candidates.some(u=>u.id===reviewer.id));assert.ok(!candidates.some(u=>u.id===outsider.id));
+  const review=(await expect(send('POST',path+'/reviews','owner',request),201)).review;
+  await expect(send('PATCH','/reviews/'+review.id,'owner',{status:'APPROVED'}),404);
+  await expect(send('PATCH','/reviews/'+review.id,'reviewer',{status:'APPROVED'}),200);
+  await expect(send('PATCH','/reviews/'+review.id,'reviewer',{status:'REJECTED'}),409);
+  const verifying={...p,stage:'VERIFICATION'};
+  await validateStageGate(verifying,'PUBLISHED',{},db);
+  const newer=(await expect(send('POST',path+'/documents/versions','owner',{content:'Revised specification'}),201)).version;
+  await expect(send('POST',path+'/documents/versions/'+newer.id+'/verify','reviewer',{decision:'APPROVED'}),200);
+  await assert.rejects(()=>validateStageGate(verifying,'PUBLISHED',{},db),/Verification approval/);
+ }finally{
+  await app.close();await db.$disconnect();
+ }
+});
