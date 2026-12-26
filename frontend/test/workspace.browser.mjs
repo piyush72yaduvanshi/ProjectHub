@@ -223,7 +223,6 @@ try{
  await ownerPage.getByRole('button',{name:'Design library',exact:true}).click();
  await ownerPage.getByRole('heading',{name:'Design library & version review'}).waitFor();
  await ownerPage.getByRole('heading',{name:'Release acceptance prototype APPROVED'}).waitFor();
- await deliveryOwner.ctx.close();await deliveryReviewer.ctx.close();await deliveryViewer.ctx.close();
  // Timesheet / work log RBAC, overlap serialization, independent approval and UI rendering.
  const logs=board(owner)+'/worklogs',workEnd=new Date(Math.floor(Date.now()/60000)*60000-60000),workStart=new Date(+workEnd-30*60000);
  const logPayload={taskId:t1.id,startedAt:workStart.toISOString(),endedAt:workEnd.toISOString(),note:'CI synthetic tracked work'};
@@ -241,6 +240,7 @@ try{
  await ownerPage.getByRole('button',{name:'Timesheets',exact:true}).click();
  await ownerPage.getByRole('heading',{name:'Timesheets & workload'}).waitFor();
  await ownerPage.getByText('CI synthetic tracked work',{exact:false}).waitFor();
+ await deliveryOwner.ctx.close();await deliveryReviewer.ctx.close();await deliveryViewer.ctx.close();
  assert.deepEqual(errors,[],'No uncaught browser JavaScript errors');
- console.log('PASS: actual login, role directory, task create/move, sprint create/start/complete, stale mutation rejection, local RAG citation, blocked prompt, mobile chat, read-only role, cross-tenant denial, role aggregates, issue editing, BDE follow-up and customer scope/session/quotation checks.');
+ console.log('PASS: actual login, role directory, task create/move, sprint create/start/complete, stale mutation rejection, local RAG citation, blocked prompt, mobile chat, read-only role, cross-tenant denial, role aggregates, issue editing, BDE follow-up and customer scope/session/quotation checks, timesheet overlap prevention, scoped reads, independent approval and stale decisions.');
 }finally{await browser.close()}
