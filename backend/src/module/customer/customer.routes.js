@@ -5,6 +5,7 @@
  */
 
 import bcrypt from 'bcryptjs';
+import {registerCustomerDeliveryRoutes} from '../tenant/workspace/client-delivery.routes.js';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import jwt from 'jsonwebtoken';
@@ -51,6 +52,7 @@ async function authenticateCustomer(req, reply) {
 }
 
 export default async function customerPortalRoutes(fastify) {
+  registerCustomerDeliveryRoutes(fastify,{authenticate:authenticateCustomer});
   // Tenant-authenticated endpoint to invite a customer portal user
   fastify.post(
     '/invite',

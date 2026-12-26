@@ -1,3 +1,5 @@
+import CapacityWorkspace from '../../components/tenant/CapacityWorkspace';
+import ClientDeliveryWorkspace from '../../components/tenant/ClientDeliveryWorkspace';
 import AdvancedWorkspace from '../../components/tenant/AdvancedWorkspace';
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {Link,useParams} from 'react-router-dom';
@@ -40,9 +42,11 @@ function Workspace({id}){
   </header>
   {error&&<p role="alert" className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">{error}</p>}{notice&&<p role="status" className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm">{notice}</p>}
   {data.sampled&&<div className="text-xs text-amber-300 flex items-center gap-2"><AlertTriangle size={15}/> Showing 500 most recently updated authorized tasks. Metrics cover these records only.</div>}
-  <nav className="flex gap-2 border-b border-slate-800 pb-2 flex-wrap">{[['board','Kanban & backlog',Kanban],['sprints','Sprints',CalendarDays],...(data.capabilities.canReadTasks?[['delivery','Delivery planning',BarChart3],['worklogs','Timesheets',CalendarDays],['learning','Learning & mentorship',BarChart3]]:[]),...(data.capabilities.canReadDesigns?[['design','Design library',BarChart3],['design-tokens','Design system',BarChart3]]:[]),...(data.capabilities.canReadGitHub?[['github-activity','GitHub activity',BarChart3]]:[]),...(data.capabilities.canReadQa?[['qa','QA testing',ShieldCheck]]:[]),['assistant','AI knowledge chat',Sparkles]].map(([key,label,Icon])=><button key={key} aria-pressed={tab===key} onClick={()=>setTab(key)} className={'flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm '+(tab===key?'bg-indigo-600 text-white':'hover:bg-slate-800 text-slate-300')}><Icon size={17}/>{label}</button>)}</nav>
+  <nav className="flex gap-2 border-b border-slate-800 pb-2 flex-wrap">{[['board','Kanban & backlog',Kanban],['sprints','Sprints',CalendarDays],...(data.capabilities.canReadTasks?[['delivery','Delivery planning',BarChart3],['worklogs','Timesheets',CalendarDays],['learning','Learning & mentorship',BarChart3]]:[]),...(data.capabilities.canReadDesigns?[['design','Design library',BarChart3],['design-tokens','Design system',BarChart3]]:[]),...(data.capabilities.canReadGitHub?[['github-activity','GitHub activity',BarChart3]]:[]),...(data.capabilities.canReadQa?[['qa','QA testing',ShieldCheck]]:[]),...(data.capabilities.canPlanCapacity?[['capacity','Capacity planning',BarChart3]]:[]),...(data.capabilities.canShareCustomer?[['client-delivery','Client delivery',CalendarDays]]:[]),['assistant','AI knowledge chat',Sparkles]].map(([key,label,Icon])=><button key={key} aria-pressed={tab===key} onClick={()=>setTab(key)} className={'flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm '+(tab===key?'bg-indigo-600 text-white':'hover:bg-slate-800 text-slate-300')}><Icon size={17}/>{label}</button>)}</nav>
   {['learning','design-tokens','github-activity'].includes(tab)&&<AdvancedWorkspace key={id+tab} projectId={id} kind={tab} members={data.members}/> }
   {tab==='design'&&<DesignWorkspace key={id} projectId={id}/>}
+  {tab==='capacity'&&<CapacityWorkspace key={id} projectId={id} sprints={data.sprints}/>}
+  {tab==='client-delivery'&&<ClientDeliveryWorkspace key={id} projectId={id}/>}
   {tab==='worklogs'&&<WorkLogWorkspace key={id} projectId={id} tasks={data.tasks}/>}
   {tab==='delivery'&&<DeliveryWorkspace key={id} projectId={id}/>}
   {tab==='qa'&&<QualityWorkspace key={id} projectId={id}/>}
