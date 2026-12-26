@@ -4,9 +4,11 @@ import { successResponse,errorResponse } from '../../../utils/response.js';
 import { getWorkspaceAccess } from '../workspace/access.js';
 import { boardMetrics } from '../workspace/board.js';
 import { blockedQuestion,extractAnswer,composeWithModel } from './rag.engine.js';
+import { semanticAnswer } from './semantic.engine.js';
 import { reserveQuota } from './copilot.routes.js';
-const input=z.object({question:z.string().trim().min(3).max(1200),useExternal:z.boolean().default(false)}).strict();
+const input=z.object({question:z.string().trim().min(3).max(1200),useExternal:z.boolean().default(false),useSemantic:z.boolean().default(false)}).strict();
 const enabled=()=>process.env.PROJECTHUB_RAG_EXTERNAL==='true'&&process.env.PROJECTHUB_AI_EXTERNAL==='true'&&Boolean(process.env.OPENAI_API_KEY);
+const semanticEnabled=()=>enabled()&&process.env.PROJECTHUB_RAG_EMBEDDINGS==='true';
 const date=v=>v?new Date(v).toISOString().slice(0,10):'not recorded';
 const documentText=v=>typeof v==='string'?v:typeof v?.content==='string'?v.content:typeof v?.content?.text==='string'?v.content.text:'';
 export async function collectEvidence(db,a){
@@ -37,20 +39,21 @@ export async function collectEvidence(db,a){
  }
  return {records,sampled};
 }
-export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reserveQuota,compose=composeWithModel}={}){
+export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reserveQuota,compose=composeWithModel,semantic=semanticAnswer}={}){
  return async function(fastify){
   const guard={preHandler:[fastify.authenticate]};
   fastify.get('/:projectId/assistant/capabilities',guard,async(req,reply)=>{
    const a=await access(db,req.user,req.params.projectId);
    if(!a)return reply.code(404).send(errorResponse('NOT_FOUND','Project workspace unavailable'));
-   return successResponse({externalAvailable:enabled()&&a.canUseExternal,scope:a.scope,readOnly:true,referenceTypes:['project',...(a.canReadTasks?['task','metrics']:[]),...(a.canReadQa?['defect']:[]),...(a.canReadDocs?['published-document']:[]),...(a.canReadDesigns?['design']:[]),...(a.canReadDelivery?['epic','release']:[]),...(a.canReadQa&&a.canReadDelivery?['qa-run']:[])]});
+   return successResponse({externalAvailable:enabled()&&a.canUseExternal,semanticAvailable:semanticEnabled()&&a.canUseExternal,scope:a.scope,readOnly:true,referenceTypes:['project',...(a.canReadTasks?['task','metrics']:[]),...(a.canReadQa?['defect']:[]),...(a.canReadDocs?['published-document']:[]),...(a.canReadDesigns?['design']:[]),...(a.canReadDelivery?['epic','release']:[]),...(a.canReadQa&&a.canReadDelivery?['qa-run']:[])]});
   });
   fastify.post('/:projectId/assistant',guard,async(req,reply)=>{
    const parsed=input.safeParse(req.body);
    if(!parsed.success)return reply.code(400).send(errorResponse('INVALID_INPUT','Question required (3–1200 characters)'));
    const a=await access(db,req.user,req.params.projectId);
    if(!a)return reply.code(404).send(errorResponse('NOT_FOUND','Project workspace unavailable'));
-   const {question,useExternal}=parsed.data;
+   const {question,useExternal,useSemantic}=parsed.data;
+   if(useSemantic&&(!useExternal||!semanticEnabled()||!a.canUseExternal))return reply.code(403).send(errorResponse('AI_SEMANTIC_DISABLED','Semantic search requires authorized external consent'));
    if(useExternal&&(!enabled()||!a.canUseExternal))return reply.code(403).send(errorResponse('AI_EXTERNAL_DISABLED','External model access not available to this role'));
    if(blockedQuestion(question))return successResponse(extractAnswer(question,[]));
    let request;
@@ -59,11 +62,12 @@ export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reser
     request=await db.aIRequest.create({data:{companyId:a.project.companyId,userId:req.user.id,projectId:a.project.id,provider:useExternal?'openai':'local',model:useExternal?(process.env.PROJECTHUB_AI_MODEL||'gpt-4o-mini'):'lexical-rag-v1',action:'rag_chat',status:'PROCESSING',startedAt:new Date()}});
     const {records,sampled}=await collectEvidence(db,a);
     let result=extractAnswer(question,records,{sampled});
+    if(useSemantic){try{result=await semantic(question,records,{sampled,apiKey:process.env.OPENAI_API_KEY,model:process.env.PROJECTHUB_RAG_EMBEDDING_MODEL||'text-embedding-3-small'})}catch{result={...result,semanticFallback:true}}}
     if(useExternal&&result.grounded){
       try{result=await compose({question,local:result,apiKey:process.env.OPENAI_API_KEY,model:process.env.PROJECTHUB_AI_MODEL||'gpt-4o-mini'})}
       catch{result={...result,providerFallback:true}}
     }
-    await db.aIRequest.update({where:{id:request.id},data:{status:'COMPLETED',completedAt:new Date(),...(result.providerFallback?{errorMessage:'Model unavailable; returned extractive evidence'}:{})}});
+    await db.aIRequest.update({where:{id:request.id},data:{status:'COMPLETED',completedAt:new Date(),...((result.providerFallback||result.semanticFallback)?{errorMessage:'Provider unavailable or unverified; fallback applied'}:{})}});
     return successResponse({...result,requestId:request.id});
    }catch(e){
     if(e.statusCode===429)return reply.code(429).send(errorResponse('AI_QUOTA','Daily AI quota reached'));

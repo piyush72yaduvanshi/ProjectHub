@@ -3,14 +3,14 @@ import {BookOpen,ShieldCheck,Sparkles,Send,RotateCcw,User,MessageSquare,ChevronD
 import {tenantWorkspaceService} from '../../api/tenantApi';
 const examples=['What is the project status and deadline?','What work is blocked or overdue?','What is the task progress?','Which defects are open?'];
 export default function ProjectKnowledgeChat({projectId}){
- const [cap,setCap]=useState(null),[question,setQuestion]=useState(''),[messages,setMessages]=useState([]),[busy,setBusy]=useState(false),[external,setExternal]=useState(false),[error,setError]=useState('');
+ const [cap,setCap]=useState(null),[question,setQuestion]=useState(''),[messages,setMessages]=useState([]),[busy,setBusy]=useState(false),[external,setExternal]=useState(false),[semantic,setSemantic]=useState(false),[error,setError]=useState('');
  const bottom=useRef(null),mounted=useRef(true);
  useEffect(()=>{mounted.current=true;tenantWorkspaceService.assistantCapabilities(projectId).then(r=>{if(mounted.current)setCap(r.data)}).catch(e=>{if(mounted.current)setError(e.message||'Assistant unavailable')});return()=>{mounted.current=false}},[projectId]);
  useEffect(()=>{bottom.current?.scrollIntoView({block:'nearest',behavior:'smooth'})},[messages,busy]);
  async function send(value=question){
   const q=value.trim(); if(q.length<3||busy||!cap)return;
   setQuestion('');setError('');setBusy(true);setMessages(prev=>[...prev,{role:'user',text:q}]);
-  try{const r=await tenantWorkspaceService.ask(projectId,{question:q,useExternal:external});if(mounted.current)setMessages(prev=>[...prev,{role:'assistant',...r.data}])}
+  try{const r=await tenantWorkspaceService.ask(projectId,{question:q,useExternal:external,useSemantic:external&&semantic});if(mounted.current)setMessages(prev=>[...prev,{role:'assistant',...r.data}])}
   catch(e){if(mounted.current){setError(e?.message||'Request failed');setQuestion(q)}}finally{if(mounted.current)setBusy(false)}
  }
  return <section className="grid lg:grid-cols-[minmax(0,1fr)_280px] gap-4">
@@ -24,7 +24,7 @@ export default function ProjectKnowledgeChat({projectId}){
     {messages.map((m,i)=>m.role==='user'?<div key={i} className="flex gap-2 justify-end"><div className="rounded-2xl rounded-tr-sm bg-indigo-600/25 border border-indigo-500/30 max-w-[85%] px-4 py-3 text-sm text-slate-100 whitespace-pre-wrap break-words">{m.text}</div><User size={18} className="mt-2 text-indigo-300 shrink-0"/></div>:<article key={i} data-testid="assistant-response" className="flex items-start gap-3"><span className="rounded-lg p-2 bg-indigo-500/15 text-indigo-300"><Sparkles size={17}/></span><div className="min-w-0 flex-1 space-y-3">
       <div className="text-xs text-slate-400">{m.mode==='model-rag'?'AI synthesis · verify before use':m.mode==='extractive-rag'?'Evidence retrieval':m.mode==='blocked'?'Restricted request':'No relevant evidence'}</div>
       <p className="text-sm whitespace-pre-wrap break-words leading-relaxed text-slate-200">{m.answer}</p>
-      {m.sampled&&<p className="text-xs text-amber-300">Recent-record sample; not a complete project inventory.</p>}{m.providerFallback&&<p className="text-xs text-amber-300">Model unavailable or response unverified; showing evidence instead.</p>}
+      {m.sampled&&<p className="text-xs text-amber-300">Bounded evidence sample; not a complete project inventory.</p>}{m.retrieval==='hybrid-vector'&&<p className="text-xs text-emerald-300">Hybrid semantic and keyword retrieval</p>}{m.semanticFallback&&<p className="text-xs text-amber-300">Semantic provider unavailable; keyword evidence used instead.</p>}{m.providerFallback&&<p className="text-xs text-amber-300">Model unavailable or response unverified; showing evidence instead.</p>}
       {!!m.citations?.length&&<details className="rounded-lg border border-slate-700 bg-slate-950/50 p-3"><summary className="cursor-pointer text-sm text-indigo-200 flex items-center gap-2"><BookOpen size={15}/>{m.citations.length} evidence passages<ChevronDown size={14}/></summary><div className="mt-3 grid gap-2">{m.citations.map(c=><div key={c.ref} className="p-3 border border-slate-800 rounded-lg"><div className="flex items-center gap-2 text-xs"><span className="px-2 py-1 rounded bg-indigo-500/15 text-indigo-200">{c.ref}</span><span className="text-slate-400">{c.type}</span></div><p className="text-sm text-slate-200 mt-2 font-medium break-words">{c.title}</p><p className="text-xs text-slate-400 mt-1 whitespace-pre-wrap break-words">{c.excerpt}</p></div>)}</div></details>}
      </div></article>)}
     {busy&&<p role="status" className="text-sm text-indigo-300 animate-pulse">Retrieving permitted evidence…</p>}<div ref={bottom}/>
@@ -42,6 +42,7 @@ export default function ProjectKnowledgeChat({projectId}){
    <p className="text-xs text-slate-400">Read-only · no automated mutations · source permissions checked on every request.</p>
    <div className="border-t border-slate-800 pt-3"><p className="text-xs font-medium text-slate-300 mb-2">Authorized sources</p>{cap?.referenceTypes?.map(type=><div key={type} className="py-1 text-sm text-slate-400 flex items-center gap-2"><BookOpen size={14} className="text-indigo-400"/>{type.replaceAll('-',' ')}</div>)}</div>
    {cap?.externalAvailable?<label className="flex items-start gap-2 text-xs text-slate-300 border-t border-slate-800 pt-3"><input type="checkbox" checked={external} onChange={e=>setExternal(e.target.checked)} disabled={busy}/> Permit sending sanitized evidence to the configured external model for this chat.</label>:<p className="border-t border-slate-800 pt-3 text-xs text-slate-400">Local evidence retrieval; external AI unavailable for this account or configuration.</p>}
+   {cap?.semanticAvailable&&<label className="flex items-start gap-2 text-xs text-slate-300"><input type="checkbox" checked={semantic} onChange={e=>setSemantic(e.target.checked)} disabled={busy||!external}/> Hybrid semantic search (sends a bounded sample of authorized excerpts to the embedding provider).</label>}
    <p className="text-xs text-slate-500">Conversation kept in this browser view only. Request metadata is recorded for auditing.</p>
   </aside>
  </section>

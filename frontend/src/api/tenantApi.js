@@ -289,7 +289,7 @@ export const tenantWorkspaceService = {
   createSprint: (id,data) => api.post('/tenant/workspaces/'+id+'/sprints',data),
   updateSprint: (id,sprintId,data) => api.patch('/tenant/workspaces/'+id+'/sprints/'+sprintId,data),
   assistantCapabilities: id => api.get('/tenant/workspaces/'+id+'/assistant/capabilities'),
-  ask: (id,data) => api.post('/tenant/workspaces/'+id+'/assistant',data,{timeout:35000}),
+  ask: (id,data) => api.post('/tenant/workspaces/'+id+'/assistant',data,{timeout:50000}),
 };
 export const tenantDeliveryService={
  get:id=>api.get('/tenant/workspaces/'+id+'/delivery'),
@@ -303,4 +303,10 @@ export const tenantWorkLogService={
  list:(id,params={})=>api.get('/tenant/workspaces/'+id+'/worklogs',{params}),
  submit:(id,data)=>api.post('/tenant/workspaces/'+id+'/worklogs',data),
  decide:(id,entryId,data)=>api.patch('/tenant/workspaces/'+id+'/worklogs/'+entryId,data)
+};
+
+export const tenantAdvancedService={
+ get:(id,kind)=>api.get('/tenant/workspaces/'+id+'/'+kind),
+ create:(id,kind,data)=>api.post('/tenant/workspaces/'+id+'/'+kind,data),
+ decide:(id,kind,entryId,data)=>api.patch('/tenant/workspaces/'+id+'/'+kind+'/'+entryId,data)
 };
