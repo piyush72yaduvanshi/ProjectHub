@@ -643,6 +643,9 @@ model Company {
   taskComments           TaskComment[]
   taskHistory            TaskHistory[]
   taskWorkLogs           TaskWorkLog[]
+  learningGoals ProjectLearningGoal[]
+  designTokens ProjectDesignToken[]
+  githubEvents ProjectGitHubEvent[]
   stagingItems           StagingItem[]
 
   queries                Query[]
@@ -751,6 +754,11 @@ model User {
 
   workLogs TaskWorkLog[] @relation("WorkLogAuthor")
   workLogReviews TaskWorkLog[] @relation("WorkLogReviewer")
+  learningAssigned ProjectLearningGoal[] @relation("LearningAuthor")
+  learningReviewed ProjectLearningGoal[] @relation("LearningReviewer")
+  learningCreated ProjectLearningGoal[] @relation("LearningCreator")
+  designTokensCreated ProjectDesignToken[] @relation("DesignTokenCreator")
+  designTokensReviewed ProjectDesignToken[] @relation("DesignTokenReviewer")
   company      Company? @relation(fields: [companyId], references: [id])
 
   manager      User?    @relation("UserHierarchy", fields: [managerId], references: [id])
@@ -1486,6 +1494,9 @@ model Project {
   sprints          ProjectSprint[]
   tasks            Task[]
   workLogs         TaskWorkLog[]
+  learningGoals ProjectLearningGoal[]
+  designTokens ProjectDesignToken[]
+  githubEvents ProjectGitHubEvent[]
   stagingItems     StagingItem[]
   queries          Query[]
   conflicts        Conflict[]
@@ -4108,4 +4119,93 @@ model TaskWorkLog {
   @@index([companyId,projectId,startedAt,id])
   @@index([companyId,projectId,status])
   @@map("task_work_logs")
+}
+
+enum LearningGoalStatus {
+  OPEN
+  SUBMITTED
+  CHANGES_REQUESTED
+  COMPLETED
+}
+enum DesignTokenStatus {
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  SUPERSEDED
+}
+enum DesignTokenKind {
+  COLOR
+  SPACING
+  RADIUS
+  FONT_FAMILY
+  FONT_SIZE
+}
+model ProjectLearningGoal {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  learnerId String @db.Uuid
+  createdById String @db.Uuid
+  reviewerId String? @db.Uuid
+  title String @db.VarChar(160)
+  objective String @db.Text
+  evidence String? @db.Text
+  feedback String? @db.Text
+  dueAt DateTime?
+  status LearningGoalStatus @default(OPEN)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  company Company @relation(fields:[companyId],references:[id])
+  project Project @relation(fields:[companyId,projectId],references:[companyId,id],onDelete:Cascade)
+  learner User @relation("LearningAuthor",fields:[learnerId],references:[id])
+  createdBy User @relation("LearningCreator",fields:[createdById],references:[id])
+  reviewer User? @relation("LearningReviewer",fields:[reviewerId],references:[id])
+  @@index([companyId,projectId,learnerId,status])
+  @@index([companyId,projectId,updatedAt])
+  @@map("project_learning_goals")
+}
+model ProjectDesignToken {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  name String @db.VarChar(96)
+  kind DesignTokenKind
+  value String @db.VarChar(120)
+  description String? @db.VarChar(500)
+  version Int
+  status DesignTokenStatus @default(IN_REVIEW)
+  createdById String @db.Uuid
+  reviewerId String? @db.Uuid
+  feedback String? @db.VarChar(500)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  company Company @relation(fields:[companyId],references:[id])
+  project Project @relation(fields:[companyId,projectId],references:[companyId,id],onDelete:Cascade)
+  createdBy User @relation("DesignTokenCreator",fields:[createdById],references:[id])
+  reviewer User? @relation("DesignTokenReviewer",fields:[reviewerId],references:[id])
+  @@unique([companyId,projectId,name,version])
+  @@index([companyId,projectId,status,name])
+  @@map("project_design_tokens")
+}
+model ProjectGitHubEvent {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  hookId String @db.VarChar(64)
+  deliveryId String @db.VarChar(64)
+  payloadDigest String @db.Char(64)
+  repositoryId String @db.VarChar(32)
+  repositoryName String @db.VarChar(201)
+  eventKind String @db.VarChar(32)
+  externalId String @db.VarChar(32)
+  label String @db.VarChar(200)
+  status String @db.VarChar(60)
+  providerAt DateTime
+  receivedAt DateTime @default(now())
+  company Company @relation(fields:[companyId],references:[id])
+  project Project @relation(fields:[companyId,projectId],references:[companyId,id],onDelete:Cascade)
+  @@unique([hookId,deliveryId])
+  @@unique([hookId,payloadDigest])
+  @@index([companyId,projectId,providerAt])
+  @@map("project_github_events")
 }

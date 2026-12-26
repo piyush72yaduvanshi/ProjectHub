@@ -1,11 +1,11 @@
 // Running real browser interaction against the isolated acceptance API and PostgreSQL.
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHmac} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 const base='http://127.0.0.1:4173',api='http://127.0.0.1:5000/api/v1';
 if(process.env.PROJECTHUB_CI_ACCEPTANCE!=='true'||!process.env.ACCEPTANCE_FIXTURE)throw Error('Isolated acceptance fixture required');
-const {admins,viewers,bdes,customers,accounts,reviewers}=JSON.parse(await readFile(process.env.ACCEPTANCE_FIXTURE,'utf8'));
+const {admins,viewers,bdes,customers,accounts,reviewers,hook}=JSON.parse(await readFile(process.env.ACCEPTANCE_FIXTURE,'utf8'));
 const owner=admins[0],foreign=admins[1],viewer=viewers[0];
 const browser=await chromium.launch({headless:true});
 const errors=[];
@@ -240,7 +240,45 @@ try{
  await ownerPage.getByRole('button',{name:'Timesheets',exact:true}).click();
  await ownerPage.getByRole('heading',{name:'Timesheets & workload'}).waitFor();
  await ownerPage.getByText('CI synthetic tracked work',{exact:false}).waitFor();
+
+ // Mentorship, versioned design catalog, and raw-body signed GitHub event delivery.
+ const learning=board(owner)+'/learning',designTokens=board(owner)+'/design-tokens';
+ assert.equal((await request(deliveryViewer.page,learning,'POST',{title:'Denied',objective:'Not allowed'})).status(),403);
+ assert.equal((await request(ownerPage,board(foreign)+'/learning')).status(),404);
+ let goal=(await expectData(ownerPage,learning,'POST',{title:'Acceptance engineering goal',objective:'Verify supervised learning'},201)).goal;
+ goal=(await expectData(ownerPage,learning+'/'+goal.id,'PATCH',{action:'SUBMIT',note:'Submitted evidence',expectedUpdatedAt:goal.updatedAt})).goal;
+ const complete={action:'COMPLETE',note:'Reviewed independently',expectedUpdatedAt:goal.updatedAt};
+ assert.equal((await request(ownerPage,learning+'/'+goal.id,'PATCH',complete)).status(),403);
+ await expectData(reviewerPage,learning+'/'+goal.id,'PATCH',complete);
+ assert.equal((await request(reviewerPage,learning+'/'+goal.id,'PATCH',complete)).status(),409);
+ assert.equal((await expectData(deliveryViewer.page,learning)).goals.length,0);
+ await ownerPage.getByRole('button',{name:'Learning & mentorship',exact:true}).click();
+ await ownerPage.getByRole('heading',{name:'Acceptance engineering goal'}).waitFor();
+ let designToken=(await expectData(ownerPage,designTokens,'POST',{name:'color.acceptance',kind:'COLOR',value:'#112233'},201)).token;
+ const tokenApprove={action:'APPROVE',expectedUpdatedAt:designToken.updatedAt};
+ assert.equal((await request(ownerPage,designTokens+'/'+designToken.id,'PATCH',tokenApprove)).status(),403);
+ await expectData(reviewerPage,designTokens+'/'+designToken.id,'PATCH',tokenApprove);
+ const tokenV2=(await expectData(ownerPage,designTokens,'POST',{name:'color.acceptance',kind:'COLOR',value:'#334455'},201)).token;
+ assert.equal(tokenV2.version,2);
+ await expectData(reviewerPage,designTokens+'/'+tokenV2.id,'PATCH',{action:'APPROVE',expectedUpdatedAt:tokenV2.updatedAt});
+ const designHistory=(await expectData(ownerPage,designTokens)).tokens;
+ assert.equal(designHistory.filter(t=>t.name==='color.acceptance'&&t.status==='APPROVED').length,1);
+ assert.equal(designHistory.find(t=>t.id===designToken.id).status,'SUPERSEDED');
+ await ownerPage.getByRole('button',{name:'Design system',exact:true}).click();
+ await ownerPage.getByRole('heading',{name:'Design system & brand tokens'}).waitFor();
+ await ownerPage.getByText('#334455',{exact:true}).waitFor();
+ const hookRaw=JSON.stringify({action:'completed',repository:{id:Number(hook.repositoryId),full_name:'acceptance/fixture'},workflow_run:{id:123,name:'Acceptance workflow',status:'completed',conclusion:'success',updated_at:new Date().toISOString()}});
+ const hookSignature='sha256='+createHmac('sha256',hook.secret).update(hookRaw).digest('hex');
+ const sendHook=(signature,delivery=randomUUID())=>ownerPage.request.post(api+'/webhooks/github/'+hook.hookId,{headers:{'content-type':'application/json','x-hub-signature-256':signature,'x-github-delivery':delivery,'x-github-event':'workflow_run'},data:hookRaw});
+ assert.equal((await sendHook('sha256='+'0'.repeat(64))).status(),401);
+ assert.equal((await sendHook(hookSignature)).status(),202);
+ assert.equal((await sendHook(hookSignature)).status(),200);
+ assert.equal((await request(ownerPage,board(foreign)+'/github-activity')).status(),404);
+ assert.equal((await request(deliveryViewer.page,board(owner)+'/github-activity')).status(),404);
+ assert.equal((await expectData(ownerPage,board(owner)+'/github-activity')).events.length,1);
+ await ownerPage.getByRole('button',{name:'GitHub activity',exact:true}).click();
+ await ownerPage.getByText('Acceptance workflow',{exact:true}).waitFor();
  await deliveryOwner.ctx.close();await deliveryReviewer.ctx.close();await deliveryViewer.ctx.close();
  assert.deepEqual(errors,[],'No uncaught browser JavaScript errors');
- console.log('PASS: actual login, role directory, task create/move, sprint create/start/complete, stale mutation rejection, local RAG citation, blocked prompt, mobile chat, read-only role, cross-tenant denial, role aggregates, issue editing, BDE follow-up and customer scope/session/quotation checks, timesheet overlap prevention, scoped reads, independent approval and stale decisions.');
+ console.log('PASS: actual login, role directory, task create/move, sprint create/start/complete, stale mutation rejection, local RAG citation, blocked prompt, mobile chat, read-only role, cross-tenant denial, role aggregates, issue editing, BDE follow-up and customer scope/session/quotation checks, timesheet overlap prevention, scoped reads, independent approval and stale decisions; learning goals, token version review, signed GitHub deliveries and role isolation.');
 }finally{await browser.close()}

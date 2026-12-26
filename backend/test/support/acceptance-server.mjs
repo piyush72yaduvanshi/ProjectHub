@@ -20,6 +20,8 @@ const {default:authRoutes}=await import('../../src/module/tenant/auth/auth.route
 const {default:deliveryRoutes}=await import('../../src/module/tenant/workspace/delivery.routes.js');
 const {default:designRoutes}=await import('../../src/module/tenant/design/design.routes.js');
 const {default:qaRoutes}=await import('../../src/module/tenant/qa/qa.routes.js');
+const {default:advancedRoutes}=await import('../../src/module/tenant/workspace/advanced.routes.js');
+const {createGitHubReceiver,createGitHubActivity}=await import('../../src/module/tenant/integrations/github.routes.js');
 const {default:workLogRoutes}=await import('../../src/module/tenant/workspace/worklogs.routes.js');
 const {default:workspaceRoutes}=await import('../../src/module/tenant/workspace/workspace.routes.js');
 const {tenantIntakeRoutes,tenantClientRoutes}=await import('../../src/module/tenant/intake/intake.routes.js');
@@ -76,6 +78,7 @@ async function seedTenant(label,users=5){
  accounts.push({email:accountant.email,password,projectId:project.id});
 }
 await seedTenant('a');await seedTenant('b');
+const hook={hookId:randomBytes(24).toString('base64url'),companyId:companies[0],projectId:admins[0].projectId,repositoryId:'424242',secret:randomBytes(32).toString('hex')};
 for(const actor of loadActors)actor.deniedProjectId=admins[actor.tenant==='a'?1:0].projectId;
 const app=Fastify({logger:false});
 await app.register(corsPlugin);await app.register(authPlugin);await registerWsPlugin(app);
@@ -86,6 +89,9 @@ await app.register(qaRoutes,{prefix:'/api/v1/tenant'});
 await app.register(deliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(workspaceRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(workLogRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await app.register(advancedRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await app.register(createGitHubActivity({hooks:()=>[hook]}),{prefix:'/api/v1/tenant/workspaces'});
+await app.register(createGitHubReceiver({hooks:()=>[hook]}),{prefix:'/api/v1/webhooks/github'});
 await app.register(ragRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(tenantIntakeRoutes,{prefix:'/api/v1/tenant/intake'});
 await app.register(tenantClientRoutes,{prefix:'/api/v1/tenant/clients'});
@@ -93,7 +99,7 @@ await app.register(customerRoutes,{prefix:'/api/v1/customer'});
 await app.register(financeRoutes,{prefix:'/api/v1/tenant/finance'});
 app.get('/acceptance-health',async()=>({ok:true}));
 await app.listen({host:'127.0.0.1',port:5000});
-await writeFile(process.env.ACCEPTANCE_FIXTURE,JSON.stringify({admins,viewers,bdes,customers,accounts,reviewers}),{mode:0o600});
+await writeFile(process.env.ACCEPTANCE_FIXTURE,JSON.stringify({admins,viewers,bdes,customers,accounts,reviewers,hook}),{mode:0o600});
 await writeFile(process.env.ACCEPTANCE_LOAD_FIXTURE,JSON.stringify({schemaVersion:1,baseUrl:'http://127.0.0.1:5000',expiresAt:new Date(Date.now()+12*60_000).toISOString(),accounts:loadActors}),{mode:0o600});
 console.log('Acceptance server ready with two synthetic tenants and ten distinct load accounts.');
 async function stop(){
