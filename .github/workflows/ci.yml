@@ -53,11 +53,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! test -x /usr/lib/postgresql/16/bin/pg_dump; then
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client-16
-          fi
-          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          # Use the exact PostgreSQL service image's client tools rather than
+          # distribution-dependent apt repositories or a newer pg_restore.
+          export TMPDIR="$RUNNER_TEMP/projecthub-recovery"
+          mkdir -m 700 "$TMPDIR"
+          mkdir -p "$RUNNER_TEMP/pg16-tools"
+          for tool in psql pg_dump pg_restore; do
+            cat > "$RUNNER_TEMP/pg16-tools/$tool" <<'CLIENT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec docker run --rm --network host --user "$(id -u):$(id -g)" -v "$TMPDIR:$TMPDIR" postgres:16-alpine sh -c 'umask 077; exec "$@"' _ "$(basename "$0")" "$@"
+          CLIENT
+            chmod 700 "$RUNNER_TEMP/pg16-tools/$tool"
+          done
+          export PATH="$RUNNER_TEMP/pg16-tools:$PATH"
           pg_dump --version
           export BACKUP_ENCRYPTION_KEY="$(openssl rand -hex 32)"
           export TARGET_DATABASE_URL="postgresql://projecthub_user:projecthub_secret_password@localhost:5432/projecthub_restore_ci"
