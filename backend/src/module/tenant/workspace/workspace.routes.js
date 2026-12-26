@@ -1,3 +1,4 @@
+import {applyTaskRules} from './task-rules.js';
 import { z } from 'zod';
 import { blockedQuestion,extractAnswer } from '../ai/rag.engine.js';
 import { reserveQuota } from '../ai/copilot.routes.js';
@@ -114,6 +115,9 @@ export function createWorkspaceRoutes({db=prisma,access=getWorkspaceAccess}={}){
     const {expectedUpdatedAt,...change}=p.data;
     if(!a.canManageTasks&&Object.keys(change).some(key=>key!=='status'))return deny(reply,403,'FORBIDDEN','Assigned contributors can only change their own task status');
     const task=await tx(async t=>{
+      const live=await access(t,req.user,req.params.projectId);
+      if(!live||(!live.canManageTasks&&!live.canUpdateOwnTasks)||(!live.canManageTasks&&Object.keys(change).some(key=>key!=='status')))throw problem(403,'Project task edit permission required');
+      a=live;
       const old=await t.task.findFirst({where:{...a.taskWhere,id:req.params.taskId},select:{id:true,title:true,description:true,status:true,sprintId:true,priority:true,storyPoints:true,estimatedMinutes:true,actualMinutes:true,assignedToId:true,dueDate:true,updatedAt:true}});
       if(!old)throw problem(404,'Task unavailable');
       if(old.updatedAt.getTime()!==expectedUpdatedAt.getTime())throw problem(409,'Task changed. Refresh and retry.');
@@ -127,7 +131,9 @@ export function createWorkspaceRoutes({db=prisma,access=getWorkspaceAccess}={}){
       if(updated.count!==1)throw problem(409,'Task changed. Refresh and retry.');
       for(const [field,val] of Object.entries(change))if(String(old[field]??'')!==String(val??''))await t.taskHistory.create({data:{companyId:a.project.companyId,taskId:old.id,actorId:req.user.id,field,oldValue:old[field]==null?null:String(old[field]),newValue:val==null?null:String(val)}});
       await log(t,a,req.user,'WORKSPACE_TASK_UPDATED','Task',old.id,change);
-      return t.task.findFirst({where:{...a.taskWhere,id:old.id},select:selectTask});
+      const saved=await t.task.findFirst({where:{...a.taskWhere,id:old.id},select:selectTask});
+      await applyTaskRules(t,a,req.user,old,saved);
+      return saved;
     });
     return successResponse({task:safeTask(task,a.project.companyId)});
   },'update'));

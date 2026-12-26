@@ -26,6 +26,7 @@ const {default:authRoutes}=await import('../../src/module/tenant/auth/auth.route
 const {default:deliveryRoutes}=await import('../../src/module/tenant/workspace/delivery.routes.js');
 const {default:designRoutes}=await import('../../src/module/tenant/design/design.routes.js');
 const {default:qaRoutes}=await import('../../src/module/tenant/qa/qa.routes.js');
+const {default:taskRuleRoutes}=await import('../../src/module/tenant/workspace/task-rules.js');
 const {default:capacityRoutes}=await import('../../src/module/tenant/workspace/capacity.routes.js');
 const {default:clientDeliveryRoutes}=await import('../../src/module/tenant/workspace/client-delivery.routes.js');
 const {default:advancedRoutes}=await import('../../src/module/tenant/workspace/advanced.routes.js');
@@ -100,6 +101,7 @@ await app.register(deliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(workspaceRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(workLogRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(capacityRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await app.register(taskRuleRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(clientDeliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(advancedRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(createGitHubActivity({hooks:()=>[hook]}),{prefix:'/api/v1/tenant/workspaces'});

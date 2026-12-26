@@ -1502,6 +1502,7 @@ model Project {
   learningGoals ProjectLearningGoal[]
   designTokens ProjectDesignToken[]
   githubEvents ProjectGitHubEvent[]
+  taskRules ProjectTaskRule[]
   clientResources ProjectClientResource[]
   clientMeetings ProjectClientMeeting[]
   stagingItems     StagingItem[]
@@ -4273,4 +4274,21 @@ model ProjectClientMeeting {
   client Client @relation(fields:[companyId,clientId],references:[companyId,id])
   @@index([companyId,projectId,clientId,startsAt],map:"client_meeting_scope_idx")
   @@map("project_client_meetings")
+}
+
+model ProjectTaskRule {
+  id             String     @id @default(uuid()) @db.Uuid
+  companyId      String     @db.Uuid
+  projectId      String     @db.Uuid
+  status         TaskStatus
+  notifyOwner    Boolean    @default(false)
+  notifyAssignee Boolean    @default(false)
+  version        Int        @default(1)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  project Project @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Cascade)
+
+  @@unique([companyId, projectId, status], map: "project_task_rule_scope_key")
+  @@map("project_task_rules")
 }

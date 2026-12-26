@@ -2,6 +2,7 @@
  * Tenant Execution & Task Management Routes (/api/v1/tenant/*)
  */
 
+import {applyTaskRules} from '../workspace/task-rules.js';
 import {assertTaskDependencyTransition,problem} from '../workspace/delivery.js';
 import {canTransition,serializableTransaction} from '../workspace/board.js';
 import { getWorkspaceAccess } from '../workspace/access.js';
@@ -203,6 +204,7 @@ export default async function tenantExecutionRoutes(fastify) {
             tx
           );
 
+          await applyTaskRules(tx,liveAccess,req.user,existing,saved);
           return saved;
         });
 
