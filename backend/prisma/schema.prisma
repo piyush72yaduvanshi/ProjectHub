@@ -895,6 +895,7 @@ model User {
   @@index([companyId, managerId])
   @@index([managerId])
   @@index([scope])
+  @@unique([companyId,id],map:"users_tenant_identity_key")
   @@map("users")
 }
 
