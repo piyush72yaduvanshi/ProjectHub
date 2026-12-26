@@ -2,6 +2,7 @@
 import http from 'k6/http';
 import {check,sleep} from 'k6';
 import {SharedArray} from 'k6/data';
+import crypto from 'k6/crypto';
 import exec from 'k6/execution';
 import {Counter,Rate} from 'k6/metrics';
 
@@ -12,9 +13,15 @@ const mixed=__ENV.ENABLE_WRITES==='true',forceRefresh=__ENV.FORCE_REFRESH_ON_FIR
 if(__ENV.PROJECTHUB_LOAD_ACK!=='AUTHORIZED_STAGING_ONLY'||!target||!fixture)throw Error('Explicit staging authorization, exact BASE_URL and private fixture required');
 if(!['smoke','distributed'].includes(profile)||!Number.isInteger(vus)||vus<1||vus>100000)throw Error('Invalid profile/VU count');
 if(profile==='smoke'&&(vus>100||!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(target)))throw Error('Smoke profile limited to loopback and at most 100 VUs');
-if(profile==='distributed'&&(!/^https:\/\/[^/]+$/.test(target)||__ENV.PROJECTHUB_DISTRIBUTED_ACK!=='CAPACITY_AND_STAGING_APPROVED'))throw Error('Distributed profile requires approved HTTPS staging and explicit capacity acknowledgement');
+if(profile==='distributed'&&(!/^https:\/\/[^/]+$/.test(target)||(__ENV.PROJECTHUB_DISTRIBUTED_ACK!=='CAPACITY_AND_STAGING_APPROVED'||__ENV.PROJECTHUB_PREFLIGHT_ACK!=='FIXTURE_PREFLIGHT_VERIFIED')))throw Error('Distributed profile requires approved HTTPS staging and explicit capacity acknowledgement');
 const accounts=new SharedArray('synthetic scoped load fixture',()=>{
- const f=JSON.parse(open(fixture));
+ const raw=open(fixture);
+ if(profile==='distributed'){
+  if(!__ENV.PREFLIGHT_FILE)throw Error('Bound preflight receipt required');
+  const receipt=JSON.parse(open(__ENV.PREFLIGHT_FILE));
+  if(receipt.valid!==true||receipt.offlineOnly!==true||receipt.targetOrigin!==target||receipt.targetVus!==vus||receipt.identities!==vus||receipt.profile!=='http'||receipt.holdMinutes+'m'!==(__ENV.HOLD||'30m')||crypto.sha256(raw,'hex')!==receipt.fixtureDigest)throw Error('Preflight receipt does not match fixture or approved workload');
+ }
+ const f=JSON.parse(raw);
  if(f.schemaVersion!==1||f.baseUrl!==target||!Array.isArray(f.accounts)||f.accounts.length<vus||!Number.isFinite(Date.parse(f.expiresAt))||Date.parse(f.expiresAt)<=Date.now())throw Error('Fixture invalid, expired, or not bound to this target/VU count');
  const ids=new Set(),refreshIds=new Set(),taskIds=new Set();
  for(const a of f.accounts.slice(0,vus)){
@@ -33,7 +40,7 @@ const isolation=new Rate('isolation_ok'),valid=new Rate('workspace_valid'),write
 const ramp=profile==='smoke'?{executor:'constant-vus',vus,duration}:{executor:'ramping-vus',startVUs:0,
  stages:[{duration:'5m',target:Math.ceil(vus/10)},{duration:'10m',target:Math.ceil(vus/2)},{duration:'10m',target:vus},{duration:hold,target:vus},{duration:'5m',target:0}],
  gracefulRampDown:'30s'};
-export const options={systemTags:['status','method','name','scenario','check','error_code','expected_response','group'],scenarios:{workspace:ramp},discardResponseBodies:false,thresholds:{
+export const options={maxRedirects:0,systemTags:['status','method','name','scenario','check','error_code','expected_response','group'],scenarios:{workspace:ramp},discardResponseBodies:false,thresholds:{
  'http_req_duration{name:workspace-board}':['p(95)<350'],
  'http_req_failed{name:workspace-board}':['rate<0.005'],
  workspace_valid:['rate>0.995'],isolation_ok:['rate==1'],checks:['rate>0.995'],

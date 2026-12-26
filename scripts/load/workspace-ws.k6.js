@@ -3,16 +3,23 @@ import ws from 'k6/ws';
 import http from 'k6/http';
 import {check,sleep} from 'k6';
 import {SharedArray} from 'k6/data';
+import crypto from 'k6/crypto';
 import exec from 'k6/execution';
 import {Rate} from 'k6/metrics';
 const origin=(__ENV.BASE_URL||'').replace(/\/+$/,'');
 const profile=__ENV.PROFILE||'smoke',vus=Number(__ENV.VUS||10),fixture=__ENV.FIXTURE_FILE;
 if(__ENV.PROJECTHUB_LOAD_ACK!=='AUTHORIZED_STAGING_ONLY'||!fixture||!Number.isInteger(vus)||vus<1||vus>100000)throw Error('Authorized staging and a valid VU count required');
 if(profile==='smoke'&&(vus>100||!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)))throw Error('Smoke is loopback only');
-if(profile==='distributed'&&(!/^https:\/\/[^/]+$/.test(origin)||__ENV.PROJECTHUB_DISTRIBUTED_ACK!=='CAPACITY_AND_STAGING_APPROVED'))throw Error('Explicit HTTPS staging and capacity acknowledgement required');
+if(profile==='distributed'&&(!/^https:\/\/[^/]+$/.test(origin)||(__ENV.PROJECTHUB_DISTRIBUTED_ACK!=='CAPACITY_AND_STAGING_APPROVED'||__ENV.PROJECTHUB_PREFLIGHT_ACK!=='FIXTURE_PREFLIGHT_VERIFIED')))throw Error('Explicit HTTPS staging and capacity acknowledgement required');
 if(!['smoke','distributed'].includes(profile))throw Error('Invalid profile');
 const accounts=new SharedArray('private websocket synthetic sessions',()=>{
- const f=JSON.parse(open(fixture));
+ const raw=open(fixture);
+ if(profile==='distributed'){
+  if(!__ENV.PREFLIGHT_FILE)throw Error('Bound preflight receipt required');
+  const receipt=JSON.parse(open(__ENV.PREFLIGHT_FILE));
+  if(receipt.valid!==true||receipt.offlineOnly!==true||receipt.targetOrigin!==origin||receipt.targetVus!==vus||receipt.identities!==vus||receipt.profile!=='ws'||receipt.holdMinutes+'m'!==(__ENV.HOLD||'30m')||crypto.sha256(raw,'hex')!==receipt.fixtureDigest)throw Error('Preflight receipt does not match fixture or approved workload');
+ }
+ const f=JSON.parse(raw);
  if(f.schemaVersion!==1||f.baseUrl!==origin||!Array.isArray(f.accounts)||f.accounts.length<vus||!Number.isFinite(Date.parse(f.expiresAt))||Date.parse(f.expiresAt)<=Date.now())throw Error('Expired/invalid or wrong-target fixture');
  const tokens=new Set();
  for(const a of f.accounts.slice(0,vus)){
@@ -24,7 +31,7 @@ const accounts=new SharedArray('private websocket synthetic sessions',()=>{
 const handshakes=new Rate('ws_authenticated'),refreshOk=new Rate('ws_refresh_ok');
 let credentials;
 const target=origin.replace(/^http/,'ws');
-export const options={systemTags:['status','method','name','scenario','check','error_code','expected_response','group'],scenarios:{connections:profile==='smoke'?{executor:'constant-vus',vus,duration:'15s'}:{executor:'ramping-vus',startVUs:0,stages:[{duration:'5m',target:Math.ceil(vus/10)},{duration:'10m',target:Math.ceil(vus/2)},{duration:'10m',target:vus},{duration:__ENV.HOLD||'30m',target:vus},{duration:'5m',target:0}],gracefulRampDown:'10s'}},thresholds:{ws_authenticated:['rate>0.995'],checks:['rate>0.995']}};
+export const options={maxRedirects:0,systemTags:['status','method','name','scenario','check','error_code','expected_response','group'],scenarios:{connections:profile==='smoke'?{executor:'constant-vus',vus,duration:'15s'}:{executor:'ramping-vus',startVUs:0,stages:[{duration:'5m',target:Math.ceil(vus/10)},{duration:'10m',target:Math.ceil(vus/2)},{duration:'10m',target:vus},{duration:__ENV.HOLD||'30m',target:vus},{duration:'5m',target:0}],gracefulRampDown:'10s'}},thresholds:{ws_authenticated:['rate>0.995'],checks:['rate>0.995']}};
 export default function(){
  const actor=accounts[exec.vu.idInTest-1];
  if(!actor){exec.test.abort('Missing fixture for VU identity');return}

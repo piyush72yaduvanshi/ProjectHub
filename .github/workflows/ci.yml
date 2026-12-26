@@ -43,6 +43,7 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npx prisma migrate status
       - run: node --test tests/*.test.js
+      - run: node --test test/storage-adapter.test.js
       - run: npm run test:copilot
       - run: npm run test:workspace
         env:
@@ -224,10 +225,10 @@ jobs:
           docker run --rm --network "$network" -e DATABASE_URL projecthub-migration:ci
           # Wait for the authenticated S3-compatible CI storage service, not just container creation.
           docker run --rm --network "$network" -e S3_PASSWORD="$miniopass" projecthub-migration:ci node --input-type=module -e '
-            import {Client} from "minio";
-            const client=new Client({endPoint:"projecthub-storage",port:8333,useSSL:false,accessKey:"ci_projecthub",secretKey:process.env.S3_PASSWORD});
+            import {S3Client,ListBucketsCommand} from "@aws-sdk/client-s3";
+            const client=new S3Client({endpoint:"http://projecthub-storage:8333",region:"us-east-1",forcePathStyle:true,credentials:{accessKeyId:"ci_projecthub",secretAccessKey:process.env.S3_PASSWORD},requestChecksumCalculation:"WHEN_REQUIRED",responseChecksumValidation:"WHEN_REQUIRED"});
             let ready=false;
-            for(let i=0;i<45;i++){try{await client.listBuckets();ready=true;break}catch{await new Promise(r=>setTimeout(r,1000))}}
+            for(let i=0;i<45;i++){try{await client.send(new ListBucketsCommand({}));ready=true;break}catch{await new Promise(r=>setTimeout(r,1000))}}
             if(!ready)process.exit(1);
           '
           docker run -d --name projecthub-api --network "$network" -e DATABASE_URL -e REDIS_URL="redis://:$redispass@projecthub-cache:6379" -e MINIO_ENDPOINT=projecthub-storage -e MINIO_PORT=8333 -e MINIO_ROOT_USER=ci_projecthub -e MINIO_ROOT_PASSWORD="$miniopass" -e JWT_SECRET="$jwt" -e APP_URL=https://app.example.invalid -e CORS_ORIGIN=https://app.example.invalid -e TRUST_PROXY_HOPS=1 -e RATE_LIMIT_MAX=3 -e RATE_LIMIT_AUTH_MAX=3 -e PROJECTHUB_AI_EXTERNAL=false -e PROJECTHUB_RAG_EXTERNAL=false projecthub-api:ci
@@ -287,3 +288,18 @@ jobs:
           docker run --rm -i --network host postgres:16-alpine psql "${DATABASE_URL%\?schema=public}" -v ON_ERROR_STOP=1 < prisma/optional/rag-vector.sql
           docker run --rm -i --network host postgres:16-alpine psql "${DATABASE_URL%\?schema=public}" -v ON_ERROR_STOP=1 < prisma/optional/rag-corpus.sql
       - run: node --test test/workspace.vector.test.js test/workspace.corpus.test.js
+
+  launch-qualification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline 100k fixture qualification, telemetry gate and deployment rendering
+        run: node --test scripts/load/qualification.test.mjs deploy/render-release.test.mjs scripts/security/dependency-audit.test.mjs
+      - name: Runtime dependency advisory gate
+        run: node scripts/security/dependency-audit.mjs

@@ -19,12 +19,16 @@ spec:
         value: "https://REPLACE_WITH_AUTHORIZED_STAGING_HOST"
       - name: FIXTURE_FILE
         value: /fixtures/accounts.json
+      - name: PREFLIGHT_FILE
+        value: /fixtures/preflight.json
       - name: PROFILE
         value: distributed
       - name: PROJECTHUB_LOAD_ACK
         value: AUTHORIZED_STAGING_ONLY
       - name: PROJECTHUB_DISTRIBUTED_ACK
         value: CAPACITY_AND_STAGING_APPROVED
+      - name: PROJECTHUB_PREFLIGHT_ACK
+        value: REPLACE_ONLY_AFTER_OFFLINE_PREFLIGHT
       - name: VUS
         value: "1000"  # Calibrate 1k before 10k/25k/50k/100k. Never start at 100k.
       - name: HOLD
