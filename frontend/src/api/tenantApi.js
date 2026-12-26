@@ -325,3 +325,8 @@ export const tenantClientDeliveryService={
  meeting:(id,data)=>api.post('/tenant/workspaces/'+id+'/client-delivery/meetings',data),
  cancel:(id,meetingId,data)=>api.patch('/tenant/workspaces/'+id+'/client-delivery/meetings/'+meetingId+'/cancel',data),
 };
+
+export const tenantTaskRuleService={
+ get:id=>api.get('/tenant/workspaces/'+id+'/task-rules'),
+ save:(id,data)=>api.put('/tenant/workspaces/'+id+'/task-rules',data)
+};

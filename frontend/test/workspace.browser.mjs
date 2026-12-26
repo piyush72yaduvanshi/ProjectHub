@@ -94,6 +94,18 @@ try{
  await page.getByRole('button',{name:'Capacity planning',exact:true}).click();
  await page.getByRole('heading',{name:'Sprint capacity planning'}).waitFor();
  await page.getByText('Unallocated estimates',{exact:true}).waitFor();
+ // Configure and verify a project-scoped automatic status rule through the browser.
+ await page.getByRole('button',{name:'Workflow rules',exact:true}).click();
+ await page.getByRole('heading',{name:'Task notification rules'}).waitFor();
+ const blockedRule=page.getByRole('heading',{name:'Task becomes blocked'}).locator('../..');
+ await blockedRule.getByLabel('Notify project owner',{exact:true}).check();
+ await blockedRule.getByRole('button',{name:'Save Task becomes blocked',exact:true}).click();
+ await page.getByText('Rule saved: Task becomes blocked',{exact:true}).waitFor();
+ const savedRule=(await (await request(page,board(owner)+'/task-rules')).json()).data.rules.find(r=>r.status==='BLOCKED');
+ assert.equal(savedRule.notifyOwner,true);assert.equal(savedRule.version,1);
+ await page.getByRole('button',{name:'Kanban & backlog',exact:true}).click();
+ await page.getByLabel('Move Browser acceptance work item',{exact:true}).selectOption('BLOCKED');
+ await page.getByTestId('board-column-BLOCKED').getByRole('heading',{name:'Browser acceptance work item',exact:true}).waitFor();
  // Completing active sprint must return unfinished tasks to backlog.
  await page.getByRole('button',{name:'Sprints',exact:true}).click();
  page.once('dialog',dialog=>dialog.accept());
@@ -112,6 +124,8 @@ try{
  assert.equal(summary.capabilities.admin,false);assert.equal(summary.groups.quotations,undefined);assert.equal(summary.groups.projects.ACTIVE,1);
  await read.page.getByRole('heading',{name:owner.projectName}).waitFor();
  assert.equal(await read.page.getByRole('button',{name:'New task',exact:true}).count(),0);
+ assert.equal(await read.page.getByRole('button',{name:'Workflow rules',exact:true}).count(),0);
+ assert.equal((await request(read.page,board(owner)+'/task-rules')).status(),404);
  assert.equal(await read.page.getByLabel('Move Browser acceptance work item',{exact:true}).count(),0);
  assert.equal((await request(read.page,board(viewer)+'/tasks','POST',{title:'Forbidden test'})).status(),403);
  await read.ctx.close();
