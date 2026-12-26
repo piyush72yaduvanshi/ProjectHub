@@ -224,6 +224,23 @@ try{
  await ownerPage.getByRole('heading',{name:'Design library & version review'}).waitFor();
  await ownerPage.getByRole('heading',{name:'Release acceptance prototype APPROVED'}).waitFor();
  await deliveryOwner.ctx.close();await deliveryReviewer.ctx.close();await deliveryViewer.ctx.close();
+ // Timesheet / work log RBAC, overlap serialization, independent approval and UI rendering.
+ const logs=board(owner)+'/worklogs',workEnd=new Date(Math.floor(Date.now()/60000)*60000-60000),workStart=new Date(+workEnd-30*60000);
+ const logPayload={taskId:t1.id,startedAt:workStart.toISOString(),endedAt:workEnd.toISOString(),note:'CI synthetic tracked work'};
+ assert.equal((await request(deliveryViewer.page,logs,'POST',logPayload)).status(),403);
+ assert.equal((await request(ownerPage,board(foreign)+'/worklogs')).status(),404);
+ const [w1,w2]=await Promise.all([request(ownerPage,logs,'POST',logPayload),request(ownerPage,logs,'POST',logPayload)]);
+ assert.deepEqual([w1.status(),w2.status()].sort(),[201,409]);
+ const work=(await (w1.status()===201?w1:w2).json()).data.entry;
+ assert.equal(work.minutes,30);
+ const workDecision={action:'APPROVE',expectedUpdatedAt:work.updatedAt};
+ assert.equal((await request(ownerPage,logs+'/'+work.id,'PATCH',workDecision)).status(),403);
+ await expectData(reviewerPage,logs+'/'+work.id,'PATCH',workDecision);
+ assert.equal((await request(reviewerPage,logs+'/'+work.id,'PATCH',workDecision)).status(),409);
+ const ownLogs=await expectData(deliveryViewer.page,logs);assert.equal(ownLogs.entries.length,0);
+ await ownerPage.getByRole('button',{name:'Timesheets',exact:true}).click();
+ await ownerPage.getByRole('heading',{name:'Timesheets & workload'}).waitFor();
+ await ownerPage.getByText('CI synthetic tracked work',{exact:false}).waitFor();
  assert.deepEqual(errors,[],'No uncaught browser JavaScript errors');
  console.log('PASS: actual login, role directory, task create/move, sprint create/start/complete, stale mutation rejection, local RAG citation, blocked prompt, mobile chat, read-only role, cross-tenant denial, role aggregates, issue editing, BDE follow-up and customer scope/session/quotation checks.');
 }finally{await browser.close()}

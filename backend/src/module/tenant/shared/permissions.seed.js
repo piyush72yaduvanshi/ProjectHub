@@ -27,6 +27,7 @@ export const PHASE4_PERMISSIONS = [
   ['designs.approve', 'designs', 'approve', 'Approve or reject designs'],
   ['verification.review', 'verification', 'review', 'Perform verification reviews and approvals'],
   ['tasks.read', 'tasks', 'read', 'View execution tasks and milestones'],
+  ['worklogs.approve','worklogs','approve','Review and approve team work logs'],
   ['tasks.manage', 'tasks', 'manage', 'Create, assign, and update tasks'],
   ['qa.read', 'qa', 'read', 'View QA test cases, runs, and defects'],
   ['qa.manage', 'qa', 'manage', 'Manage QA test cases, runs, and defects'],

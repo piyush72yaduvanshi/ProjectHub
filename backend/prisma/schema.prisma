@@ -642,6 +642,7 @@ model Company {
   tasks                  Task[]
   taskComments           TaskComment[]
   taskHistory            TaskHistory[]
+  taskWorkLogs           TaskWorkLog[]
   stagingItems           StagingItem[]
 
   queries                Query[]
@@ -748,6 +749,8 @@ model User {
   updatedAt   DateTime @updatedAt
   deletedAt   DateTime?
 
+  workLogs TaskWorkLog[] @relation("WorkLogAuthor")
+  workLogReviews TaskWorkLog[] @relation("WorkLogReviewer")
   company      Company? @relation(fields: [companyId], references: [id])
 
   manager      User?    @relation("UserHierarchy", fields: [managerId], references: [id])
@@ -1482,6 +1485,7 @@ model Project {
   designAssets     DesignAsset[]
   sprints          ProjectSprint[]
   tasks            Task[]
+  workLogs         TaskWorkLog[]
   stagingItems     StagingItem[]
   queries          Query[]
   conflicts        Conflict[]
@@ -2321,6 +2325,7 @@ model Task {
   deliveryPrerequisites DeliveryDependency[] @relation("DependentTask")
   deliveryDependents DeliveryDependency[] @relation("PrerequisiteTask")
   deliveryReviews DeliveryReview[]
+  workLogs TaskWorkLog[]
 
   @@unique([companyId, projectId, id], map: "tasks_tenant_project_identity_key")
   @@index([companyId])
@@ -4068,4 +4073,39 @@ model DeliveryReleaseTask {
   @@id([companyId, projectId, releaseId, taskId])
   @@index([companyId, projectId, taskId])
   @@map("delivery_release_tasks")
+}
+
+
+enum WorkLogStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+model TaskWorkLog {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  taskId String @db.Uuid
+  authorId String @db.Uuid
+  startedAt DateTime
+  endedAt DateTime
+  minutes Int
+  note String?
+  status WorkLogStatus @default(SUBMITTED)
+  reviewedById String? @db.Uuid
+  reviewedAt DateTime?
+  reviewNote String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  company Company @relation(fields:[companyId], references:[id])
+  project Project @relation(fields:[companyId,projectId], references:[companyId,id],onDelete:Cascade)
+  task Task @relation(fields:[companyId,projectId,taskId],references:[companyId,projectId,id],onDelete:Cascade)
+  author User @relation("WorkLogAuthor",fields:[authorId],references:[id])
+  reviewedBy User? @relation("WorkLogReviewer",fields:[reviewedById],references:[id])
+  @@index([companyId,authorId,startedAt,endedAt])
+  @@index([companyId,projectId,startedAt,id])
+  @@index([companyId,projectId,status])
+  @@map("task_work_logs")
 }

@@ -298,3 +298,9 @@ export const tenantDeliveryService={
  remove:(id,path)=>api.delete('/tenant/workspaces/'+id+'/delivery/'+path),
  readiness:(id,releaseId)=>api.get('/tenant/workspaces/'+id+'/delivery/releases/'+releaseId+'/readiness')
 };
+
+export const tenantWorkLogService={
+ list:(id,params={})=>api.get('/tenant/workspaces/'+id+'/worklogs',{params}),
+ submit:(id,data)=>api.post('/tenant/workspaces/'+id+'/worklogs',data),
+ decide:(id,entryId,data)=>api.patch('/tenant/workspaces/'+id+'/worklogs/'+entryId,data)
+};
