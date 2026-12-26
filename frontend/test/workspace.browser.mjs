@@ -190,6 +190,15 @@ try{
  await expectData(ownerPage,runPath+'/complete','POST',{});
  const signoff=(await expectData(ownerPage,qa+'/qa-signoff','POST',{testRunId:run.id,status:'APPROVED'},201)).signoff;assert.equal(signoff.testRunId,run.id);
  assert.equal((await request(ownerPage,runPath+'/execute','POST',{testCaseId:tc.id,result:'FAIL'})).status(),409);
+ const designPath=api+'/tenant/projects/'+owner.projectId+'/designs';
+ const design=(await expectData(ownerPage,designPath,'POST',{name:'Release acceptance prototype',prototypeUrl:'https://www.figma.com/design/Example123/Prototype'},201));
+ assert.equal(design.version.status,'IN_REVIEW');
+ const designReview=api+'/tenant/designs/'+design.design.id+'/review';
+ const designDecision={versionId:design.version.id,expectedUpdatedAt:design.design.updatedAt,status:'APPROVED'};
+ assert.equal((await request(ownerPage,designReview,'POST',designDecision)).status(),403);
+ const approvedDesign=await expectData(reviewerPage,designReview,'POST',designDecision);assert.equal(approvedDesign.version.status,'APPROVED');
+ const handoff=(await expectData(ownerPage,d+'/reviews','POST',{kind:'DESIGN',taskId:t2.id,title:'Verified design handoff',designVersionId:approvedDesign.version.id})).review;
+ await expectData(reviewerPage,d+'/reviews/'+handoff.id,'PATCH',{action:'APPROVE',expectedUpdatedAt:handoff.updatedAt});
  for(let t of [t1,t2]){
   const review=(await expectData(ownerPage,d+'/reviews','POST',{kind:'CODE',taskId:t.id,title:'Review '+t.title,pullRequestUrl:'https://github.com/example/project/pull/1'})).review;
   const decision={action:'APPROVE',expectedUpdatedAt:review.updatedAt};
@@ -205,11 +214,15 @@ try{
  assert.equal(release.status,'RELEASED');
  await ownerPage.getByRole('link',{name:'Board & project assistant'}).click();
  await ownerPage.getByRole('button',{name:'Delivery planning',exact:true}).click();
- await ownerPage.getByText('Release acceptance epic',{exact:true}).waitFor();
+ await ownerPage.getByTestId('epic-'+epic.id).getByText('Release acceptance epic',{exact:true}).waitFor();
  await ownerPage.getByRole('heading',{name:'Release management'}).waitFor();
  await ownerPage.getByRole('button',{name:'QA testing',exact:true}).click();
- await ownerPage.getByText('Acceptance QA run',{exact:false}).first().waitFor({state:'attached'});
  await ownerPage.getByRole('heading',{name:'QA test execution & signoff'}).waitFor();
+ await ownerPage.getByLabel('Select test run').selectOption(run.id);
+ await ownerPage.getByText('Acceptance run case · PASS',{exact:true}).waitFor();
+ await ownerPage.getByRole('button',{name:'Design library',exact:true}).click();
+ await ownerPage.getByRole('heading',{name:'Design library & version review'}).waitFor();
+ await ownerPage.getByRole('heading',{name:'Release acceptance prototype APPROVED'}).waitFor();
  await deliveryOwner.ctx.close();await deliveryReviewer.ctx.close();await deliveryViewer.ctx.close();
  assert.deepEqual(errors,[],'No uncaught browser JavaScript errors');
  console.log('PASS: actual login, role directory, task create/move, sprint create/start/complete, stale mutation rejection, local RAG citation, blocked prompt, mobile chat, read-only role, cross-tenant denial, role aggregates, issue editing, BDE follow-up and customer scope/session/quotation checks.');

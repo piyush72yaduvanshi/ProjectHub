@@ -47,3 +47,5 @@ test('release requires every item reviewed, no unresolved bugs, and exact-run la
  db.qASignoff.findFirst=async()=>({status:'APPROVED',signedAt:new Date()});await assertReleaseReady(db,scope,r);
  db.defect.count=async()=>1;await assert.rejects(()=>assertReleaseReady(db,scope,r),/unresolved/);
 });
+
+test('design links are restricted to known Figma URLs and exact version decisions',async()=>{const {designInputs}=await import('../src/module/tenant/design/design.routes.js');assert(designInputs.create.safeParse({name:'Prototype',prototypeUrl:'https://www.figma.com/design/Example123/Prototype'}).success);assert(!designInputs.create.safeParse({name:'Prototype',prototypeUrl:'https://figma.com.evil.example/design/123'}).success);assert(!designInputs.review.safeParse({status:'APPROVED'}).success);assert(!designInputs.review.safeParse({status:'REJECTED',versionId:a,expectedUpdatedAt:new Date().toISOString(),comment:''}).success)});

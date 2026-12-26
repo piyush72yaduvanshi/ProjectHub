@@ -142,6 +142,7 @@ export const tenantLifecycleService = {
     api.post(`/tenant/projects/${projectId}/documents/versions/${versionId}/verify`, { decision }),
   listDesigns: (projectId) => api.get(`/tenant/projects/${projectId}/designs`),
   createDesign: (projectId, data) => api.post(`/tenant/projects/${projectId}/designs`, data),
+  createDesignVersion: (designId,data) => api.post(`/tenant/designs/${designId}/versions`,data),
   reviewDesign: (designId, data) => api.post(`/tenant/designs/${designId}/review`, data),
   listApprovals: () => api.get('/tenant/approvals'),
   requestReview: (projectId, data) => api.post(`/tenant/projects/${projectId}/reviews`, data),
