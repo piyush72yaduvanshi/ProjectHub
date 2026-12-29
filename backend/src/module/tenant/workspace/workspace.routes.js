@@ -41,7 +41,7 @@ export function createWorkspaceRoutes({db=prisma,access=getWorkspaceAccess}={}){
       return deny(reply,500,'WORKSPACE_ERROR','Workspace operation failed');
     }
   };
-  const tx=fn=>serializableTransaction(db,fn);
+  const tx=(fn,options)=>serializableTransaction(db,fn,options);
   fastify.get('/',guard,async(req,reply)=>{
     const user=req.user, companyId=user?.companyId;
     if(!companyId||user.scope==='PLATFORM')return deny(reply,403,'FORBIDDEN','Tenant user required');
@@ -134,7 +134,10 @@ export function createWorkspaceRoutes({db=prisma,access=getWorkspaceAccess}={}){
       const saved=await t.task.findFirst({where:{...a.taskWhere,id:old.id},select:selectTask});
       await applyTaskRules(t,a,req.user,old,saved);
       return saved;
-    });
+    // Small-table predicate locks can roll back even disjoint task writes under
+    // synchronous bursts. Retry only rolled-back P2034 transactions with capped
+    // jitter and a finite retry budget. Authorization and CAS run on every attempt.
+    },{maxAttempts:12,maxBackoffMs:45,retryBudgetMs:500});
     return successResponse({task:safeTask(task,a.project.companyId)});
   },'update'));
   fastify.post('/:projectId/sprints',guard,run(async(req,reply,a)=>{
