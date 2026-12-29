@@ -3948,6 +3948,8 @@ enum ProjectLedgerKind {
   INVOICE
   PAYMENT
   EXPENSE
+  CREDIT_NOTE
+  REFUND
 }
 
 model ProjectLedgerEntry {
@@ -3964,6 +3966,10 @@ model ProjectLedgerEntry {
   currency    String @db.VarChar(3)
   effectiveAt DateTime
   invoiceId   String? @db.Uuid
+  receiptId   String? @db.Uuid
+  statementReference String? @db.VarChar(120)
+  reconciledAt DateTime?
+  reconciledById String? @db.Uuid
   createdAt DateTime @default(now())
 
   company Company @relation(fields:[companyId],references:[id],onDelete:Restrict)
@@ -3972,12 +3978,16 @@ model ProjectLedgerEntry {
   client Client? @relation(fields:[clientId],references:[id],onDelete:Restrict)
   invoice ProjectLedgerEntry? @relation("LedgerPayments",fields:[invoiceId],references:[id],onDelete:Restrict)
   payments ProjectLedgerEntry[] @relation("LedgerPayments")
+  receipt ProjectLedgerEntry? @relation("LedgerRefunds",fields:[receiptId],references:[id],onDelete:Restrict)
+  refunds ProjectLedgerEntry[] @relation("LedgerRefunds")
 
   @@unique([companyId,requestId])
   @@unique([companyId,kind,reference])
   @@index([companyId,projectId,kind])
   @@index([companyId,kind,currency])
+  @@unique([companyId,statementReference])
   @@index([companyId,invoiceId])
+  @@index([companyId,receiptId])
   @@index([companyId,clientId,kind])
   @@map("project_ledger_entries")
 }

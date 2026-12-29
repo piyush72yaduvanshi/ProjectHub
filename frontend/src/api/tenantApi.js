@@ -281,7 +281,7 @@ export const tenantCopilotService = {
   history: (projectId) => api.get('/tenant/ai/projects/'+projectId+'/history'),
 };
 
-export const tenantFinanceService={list:(params={})=>api.get('/tenant/finance/',{params}),record:body=>api.post('/tenant/finance/',body)};
+export const tenantFinanceService={list:(params={})=>api.get('/tenant/finance/',{params}),record:body=>api.post('/tenant/finance/',body),reconcile:(id,body)=>api.post('/tenant/finance/'+id+'/reconcile',body)};
 export const tenantWorkspaceService = {
   summary: () => api.get("/tenant/workspaces/role-summary"),
   askRole: question => api.post("/tenant/workspaces/role-assistant",{question}),

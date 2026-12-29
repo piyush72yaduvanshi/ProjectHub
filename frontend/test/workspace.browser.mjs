@@ -186,9 +186,33 @@ try{
  const invoice=(await invoiceResponse.json()).data.entry;
  assert.equal((await request(finance.page,api+'/tenant/finance/','POST',invoiceBody)).status(),200);
  const payment={...invoiceBody,requestId:randomUUID(),kind:'PAYMENT',reference:'CI receipt',amount:'40.00',invoiceId:invoice.id};
- assert.equal((await request(finance.page,api+'/tenant/finance/','POST',payment)).status(),201);
+ const receiptResponse=await request(finance.page,api+'/tenant/finance/','POST',payment);assert.equal(receiptResponse.status(),201,await receiptResponse.text());const receipt=(await receiptResponse.json()).data.entry;
  assert.equal((await request(finance.page,api+'/tenant/finance/','POST',{...payment,requestId:randomUUID(),reference:'Overpayment',amount:'61.00'})).status(),409);
  assert.equal((await request(finance.page,api+'/tenant/finance/','POST',{...invoiceBody,requestId:randomUUID(),projectId:accounts[1].projectId})).status(),404);
+
+ const credit={...payment,requestId:randomUUID(),kind:'CREDIT_NOTE',reference:'CI credit',amount:'20.00'};
+ assert.equal((await request(finance.page,api+'/tenant/finance/','POST',{...credit,amount:'61.00'})).status(),409);
+ assert.equal((await request(finance.page,api+'/tenant/finance/','POST',credit)).status(),201);
+ const refund={...payment,requestId:randomUUID(),kind:'REFUND',reference:'CI refund',amount:'10.00',receiptId:receipt.id};
+ assert.equal((await request(finance.page,api+'/tenant/finance/','POST',{...refund,receiptId:invoice.id})).status(),404);
+ // Two concurrent refunds cannot exceed the outstanding receipt principal.
+ const concurrentRefunds=await Promise.all([1,2].map(i=>request(finance.page,api+'/tenant/finance/','POST',{...refund,requestId:randomUUID(),reference:'Race refund '+i,amount:'30.00'})));
+ assert.deepEqual(concurrentRefunds.map(x=>x.status()).sort(),[201,409]);
+ assert.equal((await request(finance.page,api+'/tenant/finance/','POST',refund)).status(),201);
+ assert.equal((await request(finance.page,api+'/tenant/finance/','POST',refund)).status(),200);
+ assert.equal((await request(finance.page,api+'/tenant/finance/','POST',{...refund,requestId:randomUUID(),reference:'Excess refund',amount:'0.01'})).status(),409);
+ const match={statementReference:'CI statement 001',amount:'40.00',currency:'INR'};
+ assert.equal((await request(finance.page,api+'/tenant/finance/'+receipt.id+'/reconcile','POST',{...match,amount:'40.01'})).status(),409);
+ await finance.page.goto(base+'/workspace/finance');
+ await finance.page.getByText('CI receipt',{exact:true}).waitFor();
+ await finance.page.getByRole('row').filter({hasText:'CI receipt'}).getByRole('button',{name:'Match statement'}).click();
+ await finance.page.getByLabel('Statement reference').fill(match.statementReference);
+ await finance.page.getByLabel('Statement amount').fill(match.amount);
+ await finance.page.getByLabel('Statement currency').selectOption(match.currency);
+ await finance.page.getByRole('button',{name:'Confirm match'}).click();
+ await finance.page.getByText('Statement match recorded').waitFor();
+ const sameMatch=await request(finance.page,api+'/tenant/finance/'+receipt.id+'/reconcile','POST',match);assert.equal(sameMatch.status(),200);assert.equal((await sameMatch.json()).data.replayed,true);
+ assert.equal((await request(finance.page,api+'/tenant/finance/'+receipt.id+'/reconcile','POST',{...match,statementReference:'Replacement'})).status(),409);
  await finance.ctx.close();
  // Customer access is a separate identity/session and must never accept a tenant token.
  const shareAdmin=await newPage(owner,'/workspace/projects/'+owner.projectId+'/agile');
@@ -212,7 +236,7 @@ try{
  const custHeaders={Authorization:'Bearer '+custToken};
  assert.equal((await customerPage.request.get(api+'/customer/projects/'+customers[1].projectId,{headers:custHeaders})).status(),404);
  const clientInvoices=(await (await customerPage.request.get(api+'/customer/invoices',{headers:custHeaders})).json()).data.invoices;
- assert.equal(clientInvoices.length,1);assert.equal(clientInvoices[0].id,invoice.id);assert.equal(Number(clientInvoices[0].outstanding),60);
+ assert.equal(clientInvoices.length,1);assert.equal(clientInvoices[0].id,invoice.id);assert.equal(Number(clientInvoices[0].outstanding),80);assert.equal(Number(clientInvoices[0].credited),20);assert.equal(Number(clientInvoices[0].refunded),40);assert.equal(Number(clientInvoices[0].received),0);
  assert.equal((await customerPage.request.post(api+'/customer/tickets',{headers:custHeaders,data:{subject:'Invalid project',description:'Foreign project',projectId:customers[1].projectId}})).status(),404);
  assert.equal((await customerPage.request.post(api+'/customer/quotations/'+customers[0].quoteId+'/respond',{headers:custHeaders,data:{decision:'APPROVED'}})).status(),200);
  assert.equal((await customerPage.request.post(api+'/customer/quotations/'+customers[0].quoteId+'/respond',{headers:custHeaders,data:{decision:'REJECTED'}})).status(),409);

@@ -5,6 +5,7 @@
  */
 
 import bcrypt from 'bcryptjs';
+import {invoiceTotals} from '../tenant/finance/finance.routes.js';
 import {registerCustomerDeliveryRoutes} from '../tenant/workspace/client-delivery.routes.js';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
@@ -282,9 +283,8 @@ export default async function customerPortalRoutes(fastify) {
   fastify.get('/invoices',{preHandler:[authenticateCustomer]},async(req,reply)=>{
     const where={companyId:req.customer.companyId,clientId:req.customer.clientId,project:{companyId:req.customer.companyId,clientId:req.customer.clientId,deletedAt:null,status:{not:'ARCHIVED'}}};
     const invoices=await prisma.projectLedgerEntry.findMany({where:{...where,kind:'INVOICE'},select:{id:true,reference:true,title:true,currency:true,amount:true,effectiveAt:true,project:{select:{name:true,code:true}}},orderBy:[{effectiveAt:'desc'},{id:'asc'}],take:100});
-    const paid=invoices.length?await prisma.projectLedgerEntry.groupBy({by:['invoiceId'],where:{...where,kind:'PAYMENT',invoiceId:{in:invoices.map(i=>i.id)}},_sum:{amount:true}}):[];
-    const totals=new Map(paid.map(p=>[p.invoiceId,p._sum.amount]));
-    return successResponse({invoices:invoices.map(i=>({...i,received:totals.get(i.id)||'0',outstanding:i.amount.minus(totals.get(i.id)||0).toString()})),limited:invoices.length===100});
+    const paid=invoices.length?await prisma.projectLedgerEntry.groupBy({by:['invoiceId','kind','currency'],where:{...where,kind:{in:['PAYMENT','CREDIT_NOTE','REFUND']},invoiceId:{in:invoices.map(i=>i.id)}},_sum:{amount:true}}):[];
+    return successResponse({invoices:invoices.map(i=>{const totals=invoiceTotals(i.amount,paid.filter(p=>p.invoiceId===i.id&&p.currency===i.currency));return {...i,...Object.fromEntries(Object.entries(totals).map(([k,v])=>[k,v.toString()]))}}),limited:invoices.length===100});
   });
   // Customer quotations & accept/reject
   fastify.get('/quotations', { preHandler: [authenticateCustomer] }, async (req, reply) => {

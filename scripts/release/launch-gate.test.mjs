@@ -9,9 +9,9 @@ function fixture(now=Date.now()){
  const issued=now-60000;
  return {schemaVersion:1,configSha256:configDigest(config),commit,productionOrigin:config.origin,namespace:config.namespace,images:{apiImage:image,uiImage:image,migrationImage:image},approvedAt:new Date(issued).toISOString(),expiresAt:new Date(now+86400000).toISOString(),approvalId:'synthetic-test-only',stagingOrigin:'https://stage.example.test',
  ci:{commit,event:'push',runId:'test-run-0001',jobs:Object.fromEntries(['backend','frontend','vector-retrieval','workspace-acceptance','container-readiness','launch-qualification'].map(j=>[j,'success']))},
- capacity:['http','ws'].flatMap(profile=>['target','soak'].map(phase=>({environment:'isolated-staging',commit,targetOrigin:'https://stage.example.test',targetVus:100000,runId:'synthetic-'+profile+'-'+phase,profile,phase,rawEvidenceSha256:digest,isolationProbes:100000,isolationFailures:0,refreshFailures:0,generatorDropped:0,telemetryReviewed:true,
+ capacity:['http','ws','combined'].flatMap(profile=>['target','soak'].map(phase=>({environment:'isolated-staging',commit,targetOrigin:'https://stage.example.test',targetVus:100000,runId:'synthetic-'+profile+'-'+phase,profile,phase,rawEvidenceSha256:digest,isolationProbes:100000,isolationFailures:0,refreshFailures:0,generatorDropped:0,telemetryReviewed:true,
  minuteWindows:Array.from({length:phase==='soak'?480:30},(_,i)=>({startMs:issued-86400000+i*60000,sampleSeconds:60,minActiveVus:100000,generatorHealthy:true,dependenciesHealthy:true,boardRequests:100,boardP95Ms:20,boardFailures:0,writeRequests:100,writeP95Ms:40,writeFailures:0,minAuthenticatedConnections:100000}))}))),
- audit:{independent:true,reviewerId:'synthetic-reviewer',commit,reportSha256:digest,openCritical:0,openHigh:0,remainingFindingsReviewed:true},operations:{backupRestoreVerified:true,rollbackReviewed:true,monitoringVerified:true,ingressReviewed:true,retentionVerified:true,evidenceSha256:digest},externalAIEnabled:false};
+ audit:{independent:true,reviewerId:'synthetic-reviewer',commit,reportSha256:digest,openCritical:0,openHigh:0,remainingFindingsReviewed:true},operations:{backupRestoreVerified:true,rollbackReviewed:true,monitoringVerified:true,ingressReviewed:true,retentionVerified:true,evidenceSha256:digest},uat:{roleJourneysPassed:true,commit,evidenceSha256:digest},governance:{privacyReviewed:true,legalReviewed:true,evidenceSha256:digest},externalAIEnabled:false};
 }
 test('production render refuses missing approval, mismatched release, signature or incomplete evidence',()=>{
  const e=fixture(),{publicKey,privateKey}=generateKeyPairSync('ed25519'),reviewerPublicKey=publicKey.export({type:'spki',format:'pem'});
@@ -19,7 +19,10 @@ test('production render refuses missing approval, mismatched release, signature 
  assert.throws(()=>renderRelease(config,'app'),/signed production evidence/);
  assert.equal(renderRelease(config,'app',approval).length,10);
  const bad=Buffer.from(evidenceBytes);bad[20]^=1;assert.throws(()=>verifySignedLaunchEvidence(config,{...approval,evidenceBytes:bad}),/signature invalid/);
- assert.throws(()=>validateLaunchEvidence({...e,capacity:e.capacity.slice(1)},config));
+ assert.throws(()=>validateLaunchEvidence({...e,capacity:e.capacity.filter(x=>x.profile!=='combined')},config));
+ assert.throws(()=>validateLaunchEvidence({...e,capacity:[...e.capacity.slice(0,5),e.capacity[0]]},config),/Duplicate/);
+ assert.throws(()=>validateLaunchEvidence({...e,uat:undefined},config),/Role journey/);
+ assert.throws(()=>validateLaunchEvidence({...e,governance:{...e.governance,privacyReviewed:false}},config),/privacy/);
  assert.throws(()=>validateLaunchEvidence({...e,audit:{...e.audit,openHigh:1}},config));
  assert.throws(()=>validateLaunchEvidence({...e,operations:{...e.operations,retentionVerified:false}},config));
  assert.throws(()=>validateLaunchEvidence(e,{...config,commit:'b'.repeat(40)}));
