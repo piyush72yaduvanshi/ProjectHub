@@ -56,3 +56,19 @@ test('customer file download matches session company/client/project and revocati
   revoked=true;assert.equal((await app.inject({url})).statusCode,404);assert.equal(downloads,1);
  }finally{await app.close()}
 });
+test('portfolio flags only overlapping distinct projects and distinguishes missing plans',async()=>{
+ const {portfolioInput,summarizePortfolio}=await import('../src/module/tenant/workspace/capacity.routes.js');
+ const startsAt='2026-12-01T00:00:00Z',endsAt='2026-12-15T00:00:00Z',projectIds=[id,foreign];
+ assert.ok(portfolioInput.safeParse({projectIds,startsAt,endsAt}).success);
+ assert.equal(portfolioInput.safeParse({projectIds:[id,id],startsAt,endsAt}).success,false);
+ assert.equal(portfolioInput.safeParse({projectIds,startsAt,endsAt:'2027-12-01T00:00:00Z'}).success,false);
+ const sprint=(projectId,availableMinutes)=>({projectId,projectName:'Project',sprint:{id:randomUUID(),name:'Sprint',startsAt,endsAt},members:[{userId:member,name:'Member',availableMinutes,estimatedMinutes:100,taskCount:2,unestimatedCount:1,overCapacity:availableMinutes===0}]});
+ const row=summarizePortfolio([sprint(id,0),sprint(foreign,null)])[0];assert.equal(row.overlappingProjects,true);assert.equal(row.missingPlans,1);assert.equal(row.estimatedMinutes,200);assert.equal(row.overAllocatedSprint,true);assert.equal(row.unestimatedCount,2);
+ assert.equal(summarizePortfolio([sprint(id,60),sprint(id,60)])[0].overlappingProjects,false);
+});
+test('portfolio checks every project before loading any sprint facts',async()=>{
+ const app=Fastify();app.decorate('authenticate',async req=>{req.user={id:member,companyId}});
+ const db={$transaction:fn=>fn({projectSprint:{findMany:()=>{throw Error('Must not query facts')}}})};
+ await app.register(createCapacityRoutes({db,access:async(_,__,projectId)=>projectId===id?{project:{id,companyId},canPlanCapacity:true,writable:true}:null}));
+ try{const r=await app.inject({method:'POST',url:'/portfolio-capacity',payload:{projectIds:[id,foreign],startsAt:'2026-12-01T00:00:00Z',endsAt:'2026-12-15T00:00:00Z'}});assert.equal(r.statusCode,404)}finally{await app.close()}
+});

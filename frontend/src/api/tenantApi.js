@@ -318,6 +318,7 @@ export const tenantAdvancedService={
 };
 
 export const tenantCapacityService={
+ portfolio:body=>api.post('/tenant/workspaces/portfolio-capacity',body),
  get:(projectId,sprintId)=>api.get('/tenant/workspaces/'+projectId+'/sprints/'+sprintId+'/capacity'),
  save:(projectId,sprintId,data)=>api.put('/tenant/workspaces/'+projectId+'/sprints/'+sprintId+'/capacity',data)
 };

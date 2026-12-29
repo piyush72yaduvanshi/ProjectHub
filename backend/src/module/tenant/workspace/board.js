@@ -20,12 +20,15 @@ export function boardMetrics(tasks,now=new Date()){
 
 // Retry only a database-reported rolled-back serialization conflict. A stale CAS
 // or business-rule conflict is never replayed, and all effects stay inside the tx.
-export async function serializableTransaction(db,fn,{maxAttempts=5,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),random=Math.random}={}){
+export async function serializableTransaction(db,fn,{maxAttempts=5,maxBackoffMs=160,retryBudgetMs=Infinity,now=Date.now,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),random=Math.random}={}){
+ const started=now();
  for(let attempt=0;;attempt++){
   try{return await db.$transaction(fn,{isolationLevel:'Serializable'})}
   catch(error){
    if(error?.code!=='P2034'||attempt+1>=maxAttempts)throw error;
-   await wait(Math.round(10*(2**attempt)*(0.5+random())));
+   const delay=Math.round(Math.min(maxBackoffMs,10*(2**attempt))*(0.5+random()));
+   if(now()-started+delay>=retryBudgetMs)throw error;
+   await wait(delay);
   }
  }
 }

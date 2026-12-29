@@ -45,3 +45,12 @@ test('serializable DB conflicts retry up to a fixed bound while business conflic
  await assert.rejects(serializableTransaction({$transaction:async()=>{conflicts++;throw Object.assign(new Error('rolled back'),{code:'P2034'})}},()=>{}, {wait:async()=>{},random:()=>0}),{code:'P2034'});
  assert.equal(conflicts,5);
 });
+
+test('task burst retries are jitter-capped, budget-bound and never replay a stale CAS',async()=>{
+ let attempts=0,clock=0;const waits=[];
+ const db={$transaction:async(fn)=>{attempts++;if(attempts<9)throw Object.assign(Error('rolled back'),{code:'P2034'});return fn('tx')}};
+ const options={maxAttempts:12,maxBackoffMs:45,retryBudgetMs:500,random:()=>0.5,now:()=>clock,wait:async n=>{waits.push(n);clock+=n}};
+ assert.equal(await serializableTransaction(db,async t=>t,options),'tx');assert.equal(attempts,9);assert.ok(waits.every(n=>n<=45));
+ clock=0;attempts=0;await assert.rejects(serializableTransaction(db,async t=>t,{...options,retryBudgetMs:25}),{code:'P2034'});assert.equal(attempts,2);
+ attempts=0;await assert.rejects(serializableTransaction({$transaction:async()=>{attempts++;throw Object.assign(Error('stale'),{statusCode:409})}},()=>{},options),{statusCode:409});assert.equal(attempts,1);
+});

@@ -114,6 +114,23 @@ try{
  await page.getByRole('button',{name:'Capacity planning',exact:true}).click();
  await page.getByRole('heading',{name:'Sprint capacity planning'}).waitFor();
  await page.getByText('Unallocated estimates',{exact:true}).waitFor();
+ // Portfolio selection returns only authorized sprint facts and preserves missing plans.
+ const portfolioPath=api+'/tenant/workspaces/portfolio-capacity';
+ const range={startsAt:cap.sprint.startsAt,endsAt:cap.sprint.endsAt};
+ const portfolioResponse=await request(page,portfolioPath,'POST',{projectIds:[owner.projectId],...range});
+ assert.equal(portfolioResponse.status(),200,await portfolioResponse.text());
+ const portfolio=(await portfolioResponse.json()).data;
+ assert.equal(portfolio.members.find(m=>m.userId===owner.userId).plannedMinutes,60);
+ assert.equal((await request(page,portfolioPath,'POST',{projectIds:[owner.projectId,foreign.projectId],...range})).status(),404);
+ const portfolioPage=await newPage(owner,'/workspace/capacity');
+ try{
+  await portfolioPage.page.getByRole('checkbox',{name:new RegExp(owner.projectName)}).check();
+  await portfolioPage.page.getByLabel('From (inclusive)').fill(cap.sprint.startsAt.slice(0,10));
+  await portfolioPage.page.getByLabel('Until (exclusive)').fill(new Date(Date.parse(cap.sprint.endsAt)+86400000).toISOString().slice(0,10));
+  await portfolioPage.page.getByRole('button',{name:'Compare capacity'}).click();
+  await portfolioPage.page.getByRole('heading',{name:'Sprint allocations'}).waitFor();
+  await portfolioPage.page.getByText('Included sprints',{exact:true}).waitFor();
+ }finally{await portfolioPage.ctx.close()}
  // Configure and verify a project-scoped automatic status rule through the browser.
  await page.getByRole('button',{name:'Workflow rules',exact:true}).click();
  await page.getByRole('heading',{name:'Task notification rules'}).waitFor();
