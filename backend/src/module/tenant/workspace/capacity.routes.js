@@ -26,6 +26,34 @@ export function capacitySummary({members,plans,groups}){
  const result=[...rows.values()].map(r=>({...r,remainingMinutes:r.availableMinutes==null?null:r.availableMinutes-r.estimatedMinutes,overCapacity:r.availableMinutes!=null&&r.estimatedMinutes>r.availableMinutes}));
  return {members:result,unallocated};
 }
+// Bounded, explicit selection. This aggregates whole overlapping sprint plans,
+// not an invented company-wide availability budget.
+export const portfolioInput=z.object({projectIds:z.array(z.string().uuid()).min(1).max(8).refine(ids=>new Set(ids).size===ids.length),startsAt:stamp,endsAt:stamp}).strict().refine(v=>+v.endsAt>+v.startsAt&&+v.endsAt-+v.startsAt<=93*86400000);
+export function summarizePortfolio(sprints){
+ const rows=new Map();
+ for(const s of sprints)for(const m of s.members){
+  if(!m.taskCount&&m.availableMinutes==null)continue;
+  const row=rows.get(m.userId)||{userId:m.userId,name:m.name,estimatedMinutes:0,plannedMinutes:0,missingPlans:0,unestimatedCount:0,allocations:[]};
+  row.estimatedMinutes+=m.estimatedMinutes;row.plannedMinutes+=m.availableMinutes??0;row.missingPlans+=Number(m.availableMinutes==null);row.unestimatedCount+=m.unestimatedCount;
+  row.allocations.push({projectId:s.projectId,projectName:s.projectName,sprintId:s.sprint.id,sprintName:s.sprint.name,startsAt:s.sprint.startsAt,endsAt:s.sprint.endsAt,estimatedMinutes:m.estimatedMinutes,availableMinutes:m.availableMinutes,overCapacity:m.overCapacity,unestimatedCount:m.unestimatedCount});
+  rows.set(m.userId,row);
+ }
+ return [...rows.values()].map(row=>({...row,overlappingProjects:row.allocations.some((a,i)=>row.allocations.slice(i+1).some(b=>a.projectId!==b.projectId&&+new Date(a.startsAt)<+new Date(b.endsAt)&&+new Date(b.startsAt)<+new Date(a.endsAt))),overAllocatedSprint:row.allocations.some(a=>a.overCapacity)})).sort((a,b)=>Number(b.overlappingProjects)-Number(a.overlappingProjects)||a.name.localeCompare(b.name)||a.userId.localeCompare(b.userId));
+}
+async function loadSprintCapacity(db,a,sprint){
+ const where={...scope(a),sprintId:sprint.id};
+ const members=await db.user.findMany({where:membersWhere(a),select:{id:true,name:true},orderBy:[{name:'asc'},{id:'asc'}],take:201});
+ if(members.length>200)throw problem(409,'Capacity planning supports up to 200 active project members');
+ const ids=members.map(m=>m.id);
+ const taskWhere={...a.taskWhere,sprintId:sprint.id,status:{notIn:['COMPLETED','CANCELLED']}};
+ const sums={_sum:{estimatedMinutes:true},_count:{_all:true,estimatedMinutes:true}};
+ const [plans,groups,other]=await Promise.all([
+  db.sprintCapacity.findMany({where:{...where,userId:{in:ids}},select}),
+  db.task.groupBy({by:['assignedToId'],where:{...taskWhere,assignedToId:{in:ids}},...sums}),
+  db.task.aggregate({where:{...taskWhere,OR:[{assignedToId:null},{assignedToId:{notIn:ids}}]},...sums})
+ ]);
+ return capacitySummary({members,plans,groups:[...groups,{assignedToId:null,...other}]});
+}
 export function assertCapacityVersion(row,expected){
  if(row?(expected==null||+row.updatedAt!==+expected):expected!=null)throw problem(409,'Capacity changed; refresh before saving');
 }
@@ -46,21 +74,31 @@ export function createCapacityRoutes({db=prisma,access=getWorkspaceAccess}={}){
     req.log.error({code:e.code},'Capacity operation failed');return reply.code(503).send(errorResponse('CAPACITY_ERROR','Capacity unavailable'));
    }
   };
+  app.post('/portfolio-capacity',guard,run(async req=>{
+   const parsed=portfolioInput.safeParse(req.body);if(!parsed.success)throw problem(400,'Select 1–8 distinct projects and a range of up to 93 days');
+   const p=parsed.data;if(!req.user?.companyId||req.user.scope==='PLATFORM')throw problem(403,'Tenant user required');
+   return db.$transaction(async tx=>{
+    const policies=[];
+    // Check every selected project before accessing any sprint/work data.
+    for(const id of p.projectIds){
+     const a=await access(tx,req.user,id);
+     if(!a?.canPlanCapacity||a.project.companyId!==req.user.companyId||!a.writable)throw problem(404,'Selected capacity workspace unavailable');
+     policies.push(a);
+    }
+    const selected=await tx.projectSprint.findMany({where:{companyId:req.user.companyId,projectId:{in:p.projectIds},status:{in:['PLANNED','ACTIVE']},startsAt:{lt:p.endsAt},endsAt:{gt:p.startsAt}},select:{...sprintSelect,projectId:true},orderBy:[{startsAt:'asc'},{id:'asc'}],take:17});
+    if(selected.length>16)throw problem(409,'Narrow the selection to at most 16 overlapping sprints');
+    const sprints=[];
+    for(const sprint of selected){
+     const a=policies.find(x=>x.project.id===sprint.projectId);
+     if(!a)throw problem(404,'Selected capacity workspace unavailable');
+     sprints.push({projectId:a.project.id,projectName:a.project.name,sprint,...await loadSprintCapacity(tx,a,sprint)});
+    }
+    return successResponse({sprints:sprints.map(({members,...s})=>({...s,memberCount:members.length})),members:summarizePortfolio(sprints)});
+   },{isolationLevel:'RepeatableRead',timeout:15000});
+  }));
   app.get('/:projectId/sprints/:sprintId/capacity',guard,run(async req=>{
    const {a,sprint}=await load(db,req);
-   const where={...scope(a),sprintId:sprint.id};
-   const members=await db.user.findMany({where:membersWhere(a),select:{id:true,name:true},orderBy:[{name:'asc'},{id:'asc'}],take:201});
-   // Refuse misleading partial forecasts for large teams.
-   if(members.length>200)throw problem(409,'Capacity planning supports up to 200 active project members');
-   const ids=members.map(m=>m.id);
-   const taskWhere={...a.taskWhere,sprintId:sprint.id,status:{notIn:['COMPLETED','CANCELLED']}};
-   const sums={_sum:{estimatedMinutes:true},_count:{_all:true,estimatedMinutes:true}};
-   const [plans,groups,other]=await Promise.all([
-    db.sprintCapacity.findMany({where:{...where,userId:{in:ids}},select}),
-    db.task.groupBy({by:['assignedToId'],where:{...taskWhere,assignedToId:{in:ids}},...sums}),
-    db.task.aggregate({where:{...taskWhere,OR:[{assignedToId:null},{assignedToId:{notIn:ids}}]},...sums})
-   ]);
-   return successResponse({sprint,...capacitySummary({members,plans,groups:[...groups,{assignedToId:null,...other}]}),canEdit:canPlan(a)&&sprint.status!=='COMPLETED'});
+   return successResponse({sprint,...await loadSprintCapacity(db,a,sprint),canEdit:canPlan(a)&&sprint.status!=='COMPLETED'});
   }));
   app.put('/:projectId/sprints/:sprintId/capacity',guard,run(async(req,reply)=>{
    const parsed=capacityInput.safeParse(req.body);if(!parsed.success)throw problem(400,'Invalid capacity input');

@@ -93,6 +93,7 @@ export default function TenantLayout({ children }) {
     ...(hasPermission('teams.read')
       ? [{ name: 'Teams & Departments', path: '/workspace/teams', icon: Layers }]
       : []),
+    ...(hasPermission('capacity.manage')?[{name:'Portfolio Capacity',path:'/workspace/capacity',icon:Layers}]:[]),
     ...(hasPermission('finance.read')?[{name:'Project Finance',path:'/workspace/finance',icon:CreditCard}]:[]),
     ...(hasPermission('roles.manage')?[{ name: 'Billing & Plan', path: '/workspace/billing', icon: CreditCard }]:[]),
     { name: 'Profile & Sessions', path: '/workspace/profile', icon: UserCircle },
