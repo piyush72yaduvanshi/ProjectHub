@@ -19,6 +19,10 @@ test('desktop signs into the isolated real ProjectHub workspace with tenant scop
     await launcher.locator('#origin').fill(origin);
     const next=app.waitForEvent('window',{timeout:30000});await launcher.locator('#submit').click();
     const page=await next;page.setDefaultTimeout(30000);
+    // A window event precedes the initial app-managed loadURL. Wait for the
+    // landing screen before initiating navigation to avoid racing that load.
+    await page.waitForURL(origin+'/',{waitUntil:'load'});
+    await page.locator('h1').first().waitFor();
     await page.goto(origin+'/workspace/my-work');
     await page.locator('#email').fill(owner.email);await page.locator('#password').fill(owner.password);
     await page.getByRole('button',{name:'Sign In',exact:true}).click();
