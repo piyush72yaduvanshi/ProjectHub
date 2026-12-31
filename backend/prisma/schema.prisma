@@ -644,6 +644,9 @@ model Company {
   taskHistory            TaskHistory[]
   taskWorkLogs           TaskWorkLog[]
   learningGoals ProjectLearningGoal[]
+  learningResources ProjectLearningResource[]
+  qaEnvironments ProjectQaEnvironment[]
+  automationReports ProjectAutomationReport[]
   designTokens ProjectDesignToken[]
   githubEvents ProjectGitHubEvent[]
   stagingItems           StagingItem[]
@@ -1500,6 +1503,9 @@ model Project {
   tasks            Task[]
   workLogs         TaskWorkLog[]
   learningGoals ProjectLearningGoal[]
+  learningResources ProjectLearningResource[]
+  qaEnvironments ProjectQaEnvironment[]
+  automationReports ProjectAutomationReport[]
   designTokens ProjectDesignToken[]
   githubEvents ProjectGitHubEvent[]
   taskRules ProjectTaskRule[]
@@ -4172,6 +4178,8 @@ model ProjectLearningGoal {
   reviewerId String? @db.Uuid
   title String @db.VarChar(160)
   objective String @db.Text
+  resourceId String? @db.Uuid
+  resource ProjectLearningResource? @relation(fields:[companyId,projectId,resourceId],references:[companyId,projectId,id],onDelete:NoAction)
   evidence String? @db.Text
   feedback String? @db.Text
   dueAt DateTime?
@@ -4301,4 +4309,83 @@ model ProjectTaskRule {
 
   @@unique([companyId, projectId, status], map: "project_task_rule_scope_key")
   @@map("project_task_rules")
+}
+
+enum QaEnvironmentKind {
+  DEVELOPMENT
+  QA
+  STAGING
+  PRODUCTION
+}
+enum AutomationResult {
+  PASSED
+  FAILED
+  SKIPPED
+}
+enum LearningResourceKind {
+  GUIDE
+  EXERCISE
+  COURSE
+}
+model ProjectQaEnvironment {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  name String @db.VarChar(80)
+  kind QaEnvironmentKind
+  description String? @db.VarChar(500)
+  retired Boolean @default(false)
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  company Company @relation(fields:[companyId],references:[id])
+  project Project @relation(fields:[companyId,projectId],references:[companyId,id],onDelete:Cascade)
+  reports ProjectAutomationReport[]
+  @@unique([companyId,projectId,id])
+  @@unique([companyId,projectId,name])
+  @@map("project_qa_environments")
+}
+model ProjectAutomationReport {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  environmentId String @db.Uuid
+  requestId String @db.Uuid
+  payloadDigest String @db.Char(64)
+  suite String @db.VarChar(120)
+  commitSha String @db.Char(40)
+  startedAt DateTime
+  finishedAt DateTime
+  passed Int
+  failed Int
+  skipped Int
+  coveredLines Int?
+  totalLines Int?
+  result AutomationResult
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+  company Company @relation(fields:[companyId],references:[id])
+  project Project @relation(fields:[companyId,projectId],references:[companyId,id],onDelete:Cascade)
+  environment ProjectQaEnvironment @relation(fields:[companyId,projectId,environmentId],references:[companyId,projectId,id],onDelete:NoAction)
+  @@unique([companyId,projectId,requestId])
+  @@index([companyId,projectId,finishedAt,id])
+  @@map("project_automation_reports")
+}
+model ProjectLearningResource {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  title String @db.VarChar(160)
+  kind LearningResourceKind
+  content String @db.Text
+  archived Boolean @default(false)
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  company Company @relation(fields:[companyId],references:[id])
+  project Project @relation(fields:[companyId,projectId],references:[companyId,id],onDelete:Cascade)
+  goals ProjectLearningGoal[]
+  @@unique([companyId,projectId,id])
+  @@index([companyId,projectId,archived,createdAt,id])
+  @@map("project_learning_resources")
 }

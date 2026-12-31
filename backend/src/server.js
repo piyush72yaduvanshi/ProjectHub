@@ -1,3 +1,4 @@
+import qualityLearningRoutes from './module/tenant/workspace/quality-learning.routes.js';
 import taskRuleRoutes from './module/tenant/workspace/task-rules.js';
 import capacityRoutes from './module/tenant/workspace/capacity.routes.js';
 import clientDeliveryRoutes from './module/tenant/workspace/client-delivery.routes.js';
@@ -128,6 +129,7 @@ await fastify.register(tenantWorkLogRoutes,{prefix:'/api/v1/tenant/workspaces'})
 await fastify.register(capacityRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(taskRuleRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(clientDeliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await fastify.register(qualityLearningRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(tenantAdvancedRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(createGitHubActivity(),{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(createGitHubReceiver(),{prefix:'/api/v1/webhooks/github'});
