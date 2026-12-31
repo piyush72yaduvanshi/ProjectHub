@@ -331,6 +331,7 @@ try{
  await ownerPage.getByText('Acceptance run case · PASS',{exact:true}).waitFor();
  // Automation summaries: genuine persisted data; failed reports cannot claim passing, and stale retirement is rejected.
  const qaAuto=board(owner)+'/qa-automation',qaEnvironmentsPath=board(owner)+'/qa-environments';
+ assert.equal((await expectData(ownerPage,qaAuto)).capabilities.manage,true);
  await ownerPage.getByRole('button',{name:'QA automation',exact:true}).click();
  await ownerPage.getByRole('heading',{name:'QA automation & environments'}).waitFor();
  await ownerPage.getByLabel('Environment name').fill('Acceptance staging');
@@ -388,6 +389,7 @@ try{
  await ownerPage.getByRole('heading',{name:'Acceptance engineering goal'}).waitFor();
  // Project learning catalog, real browser creation and assignment, archived goal linkage.
  const resources=board(owner)+'/learning-resources';
+ assert.equal((await expectData(ownerPage,resources)).capabilities.manage,true);
  assert.equal((await request(deliveryViewer.page,resources,'POST',{title:'Unauthorized guide',kind:'GUIDE',content:'No permission'})).status(),403);
  assert.equal((await request(ownerPage,board(foreign)+'/learning-resources')).status(),404);
  await ownerPage.getByRole('button',{name:'Learning resources',exact:true}).click();

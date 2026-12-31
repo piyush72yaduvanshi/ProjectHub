@@ -25,3 +25,6 @@ This is not an exhaustive claim of screenshot-by-screenshot parity or 100% compl
 
 ## Tests
 Backend unit/API checks include strict input, derived outcome, replay, scoped queries, non-mentor denial, bounded and paginated RAG permissions. Isolated real browser acceptance exercises environment creation, report import, conflicting replay, retirement, coverage UI, project isolation, mentor publishing, learning goal linkage and archived resource reads. These tests use synthetic data, not measured QA or production evidence.
+
+## Dependency-gate remediation
+The first v2.8 PR run identified newly reported high-severity ws advisories and moderate glob advisories. The actual npm audit reported patched ranges; override ws to 8.23.4 within the websocket plugin's declared major and glob to 15.0.20. The glob change is an unsupported transitive major override until the upstream static plugin adopts a compatible patched version; production Swagger route smoke, clean install and regression CI are required. Local production dependency scan after the update reported zero known vulnerabilities for backend. This is an automated dependency scan, not an independent security audit. The first isolated browser run also exposed missing registration of the new production router in the separate acceptance server; register it there and retain the browser and API checks.
