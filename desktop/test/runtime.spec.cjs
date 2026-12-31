@@ -22,7 +22,8 @@ async function connect(app,launcher,origin){
   return next;
 }
 test('native window uses sandboxed portal, isolates navigation and clears local session',{timeout:150000},async t=>{
-  const outside=await serve((_req,res)=>res.end('<h1>Outside</h1>'));t.after(()=>outside.close());
+  let outsideRequests=0;
+  const outside=await serve((_req,res)=>{outsideRequests++;res.end('<h1>Outside</h1>')});t.after(()=>outside.close());
   const inside=await serve((req,res)=>{
     if(req.url==='/redirect'){res.writeHead(302,{location:outside.origin});return res.end()}
     res.writeHead(200,{'content-type':'text/html'});
@@ -44,15 +45,20 @@ test('native window uses sandboxed portal, isolates navigation and clears local 
     const prefs=await app.evaluate(({BrowserWindow})=>{const p=BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();return {sandbox:p.sandbox,contextIsolation:p.contextIsolation,nodeIntegration:p.nodeIntegration,preload:p.preload||null}});
     assert.deepEqual(prefs,{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:null});
     await page.locator('#next').click();await page.waitForURL(inside.origin+'/next');
-    await page.locator('#outside').click();assert.equal(new URL(page.url()).origin,inside.origin);
-    await page.evaluate(()=>window.open('/popup'));
+    // A cancelled Electron navigation has no load event; do not ask
+    // Playwright to wait for one. Make the DOM click and verify the guard.
+    await page.evaluate(()=>{document.getElementById('outside').click()});
+    await new Promise(r=>setTimeout(r,300));
+    assert.equal(new URL(page.url()).origin,inside.origin);assert.equal(outsideRequests,0);
+    await page.evaluate(()=>{window.open('/popup')});
     await page.waitForURL(inside.origin+'/popup');
     assert.equal(app.windows().length,1);
     // Cross-origin redirects cannot show foreign content inside the app. A failed
     // navigation may return to the trusted launcher depending on Chromium.
-    await page.locator('#redirect').click();
+    await page.evaluate(()=>{document.getElementById('redirect').click()});
     await new Promise(r=>setTimeout(r,500));
     assert.ok(app.windows().every(w=>!w.url().startsWith(outside.origin)));
+    assert.equal(outsideRequests,0);
     let current=app.windows()[0];
     if(current.url().startsWith('projecthub-app:'))current=await connect(app,current,inside.origin);
     await current.getByRole('heading',{name:'ProjectHub test portal'}).waitFor();
