@@ -49,10 +49,12 @@ jobs:
         run: npm audit --audit-level=high
       - name: Linux GUI dependencies
         if: runner.os == 'Linux'
-        run: npx playwright install-deps chromium
+        run: |
+          npx playwright install-deps chromium
+          bash scripts/linux-ci-sandbox.sh
       - name: Native sandboxed application acceptance
         if: runner.os == 'Linux'
-        run: xvfb-run -a npm run test:desktop
+        run: DEBUG=pw:browser* xvfb-run -a npm run test:desktop
       - name: Create unpublished native package
         run: npm run ${{ matrix.command }}
       - name: Verify output and calculate SHA-256
