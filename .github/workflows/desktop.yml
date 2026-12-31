@@ -1,0 +1,69 @@
+name: ProjectHub desktop
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  native-package:
+    name: Desktop native package (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            command: package:linux
+            artifact: linux-x64
+            extension: AppImage
+          - os: windows-latest
+            command: package:windows
+            artifact: windows-x64
+            extension: exe
+          - os: macos-latest
+            command: package:mac
+            artifact: macos-native
+            extension: zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install exact dependencies
+        run: |
+          npm ci
+          npx --no-install install-electron
+      - name: Security policy and configuration tests
+        run: npm test
+      - name: Build dependency audit (high and critical gate)
+        run: npm audit --audit-level=high
+      - name: Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          npx playwright install-deps chromium
+          bash scripts/linux-ci-sandbox.sh
+      - name: Native sandboxed application acceptance
+        if: runner.os == 'Linux'
+        run: DEBUG=pw:browser* xvfb-run -a npm run test:desktop
+      - name: Create unpublished native package
+        run: npm run ${{ matrix.command }}
+      - name: Verify output and calculate SHA-256
+        run: node scripts/checksums.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projecthub-desktop-unsigned-${{ matrix.artifact }}
+          path: |
+            desktop/dist/ProjectHub-*.${{ matrix.extension }}
+            desktop/dist/ProjectHub-*.${{ matrix.extension }}.sha256
+          if-no-files-found: error
+          retention-days: 14

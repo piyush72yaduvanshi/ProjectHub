@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ProjectHub — Connect</title><link rel="stylesheet" href="./launcher.css">
+</head>
+<body>
+  <main>
+    <header><span class="mark" aria-hidden="true">P</span><strong>ProjectHub</strong><span class="desktop">Desktop</span></header>
+    <section>
+      <h1>Connect your workspace</h1>
+      <p>Enter the verified server address provided by your ProjectHub administrator. You’ll sign in through your organization’s portal.</p>
+      <form id="connect">
+        <label for="origin">Workspace server</label>
+        <input id="origin" name="origin" type="text" inputmode="url" autocomplete="off" spellcheck="false" required maxlength="512" placeholder="https://projects.example.com">
+        <button id="submit" type="submit">Connect to ProjectHub</button>
+        <p id="message" class="message" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+    <footer>Requires a network connection and a deployed ProjectHub server. Local credentials stay isolated by server.</footer>
+  </main>
+  <script src="./launcher.js" defer></script>
+</body>
+</html>
