@@ -143,6 +143,7 @@ jobs:
           cache-dependency-path: |
             backend/package-lock.json
             frontend/package-lock.json
+            desktop/package-lock.json
       - name: Backend dependencies and isolated migration
         working-directory: backend
         run: |
@@ -156,6 +157,11 @@ jobs:
           npm install --no-save --package-lock=false playwright@1.62.1
           npx playwright install --with-deps chromium
           npm run build
+      - name: Desktop dependency install
+        working-directory: desktop
+        run: |
+          npm ci
+          npx --no-install install-electron
       - uses: grafana/setup-k6-action@v1.3.0
         with:
           k6-version: '1.0.0'
@@ -189,6 +195,7 @@ jobs:
           done
           test "$ready" = true
           node frontend/test/workspace.browser.mjs
+          xvfb-run -a node --test desktop/test/workspace.spec.cjs
           BASE_URL=http://127.0.0.1:5000 FIXTURE_FILE="$ACCEPTANCE_LOAD_FIXTURE" PROJECTHUB_LOAD_ACK=AUTHORIZED_STAGING_ONLY PROFILE=smoke VUS=10 k6 run scripts/load/workspace-ws.k6.js
           BASE_URL=http://127.0.0.1:5000 FIXTURE_FILE="$ACCEPTANCE_LOAD_FIXTURE" PROJECTHUB_LOAD_ACK=AUTHORIZED_STAGING_ONLY PROFILE=smoke VUS=10 DURATION=30s ENABLE_WRITES=true FORCE_REFRESH_ON_FIRST=true k6 run scripts/load/workspace-read.k6.js
 

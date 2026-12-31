@@ -4,6 +4,10 @@ ProjectHub is a full-stack multi-tenant SaaS platform built with **Fastify 5 + P
 
 ---
 
+## Desktop client (Windows, Linux, macOS)
+
+The online native desktop client lives in [desktop/](desktop/README.md). It connects to the same secure hosted portal and uses the existing authentication and role permissions. Platform CI packages are unsigned and unpublished; follow the desktop acceptance and signing checklist before release.
+
 ## Quick Start (Local Docker Development & Testing)
 
 ### 1. Infrastructure Services (Docker)

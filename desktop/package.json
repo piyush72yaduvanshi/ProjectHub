@@ -1,0 +1,73 @@
+{
+  "name": "projecthub-desktop",
+  "version": "2.9.0",
+  "private": true,
+  "description": "Native online client for the secure ProjectHub workspace",
+  "author": "ProjectHub",
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "test:desktop": "node --test test/runtime.spec.cjs",
+    "package:linux": "electron-builder --linux AppImage --x64 --publish never",
+    "package:windows": "electron-builder --win nsis --x64 --publish never",
+    "package:mac": "electron-builder --mac zip --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "playwright": "1.62.1"
+  },
+  "build": {
+    "appId": "com.projecthub.desktop",
+    "productName": "ProjectHub",
+    "asar": true,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "artifactName": "ProjectHub-${version}-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "zip"
+      ],
+      "icon": "build/icon.icns",
+      "category": "public.app-category.productivity",
+      "identity": null
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "build/icon.png",
+      "category": "Office",
+      "synopsis": "ProjectHub workspace desktop client"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    }
+  },
+  "overrides": {
+    "tar": "8.2.3",
+    "minimatch@>=7": "11.0.31",
+    "semver@>=7": "7.8.6"
+  }
+}

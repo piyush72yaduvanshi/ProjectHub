@@ -1,0 +1,17 @@
+:root{color-scheme:dark;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#101928;color:#eaf0ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:30px}
+main{width:min(100%,520px)}header{display:flex;align-items:center;gap:12px;font-size:19px;letter-spacing:-.3px;margin-bottom:30px}
+.mark{display:grid;place-items:center;width:40px;height:40px;border-radius:11px;background:#6555ed;color:white;font-size:25px;font-weight:750}
+.desktop{color:#aab7cd;font-size:13px;margin-left:auto}
+section{padding:29px;border:1px solid #30415c;border-radius:18px;background:#172237;box-shadow:0 16px 60px #080e1b66}
+h1{font-size:25px;letter-spacing:-.55px;line-height:1.2;margin:0 0 12px}
+p{font-size:14px;color:#b8c5db;line-height:1.65;margin:0 0 20px}
+label{display:block;font-size:14px;font-weight:650;margin:0 0 8px}
+input,button{font:inherit;width:100%;border-radius:8px;padding:13px 14px}
+input{background:#0c1628;border:1px solid #465773;color:#fff;margin-bottom:14px}
+button{border:0;background:#6c5ce7;color:#fff;font-weight:700;cursor:pointer}
+button:hover:not(:disabled){background:#8275f4}button:disabled{opacity:.6;cursor:wait}
+input:focus-visible,button:focus-visible{outline:3px solid #a6b8ff;outline-offset:3px}
+.message{min-height:22px;margin:13px 0 0;overflow-wrap:anywhere;color:#ffc9a8}
+footer{font-size:12px;color:#96a7c0;line-height:1.6;margin-top:17px}
+@media(max-width:500px){body{padding:20px}section{padding:20px}}
