@@ -334,3 +334,14 @@ export const tenantTaskRuleService={
  get:id=>api.get('/tenant/workspaces/'+id+'/task-rules'),
  save:(id,data)=>api.put('/tenant/workspaces/'+id+'/task-rules',data)
 };
+
+export const tenantQualityLearningService={
+ quality:(id,params={})=>api.get('/tenant/workspaces/'+id+'/qa-automation',{params}),
+ createEnvironment:(id,data)=>api.post('/tenant/workspaces/'+id+'/qa-environments',data),
+ retireEnvironment:(id,envId,data)=>api.patch('/tenant/workspaces/'+id+'/qa-environments/'+envId,data),
+ importReport:(id,data)=>api.post('/tenant/workspaces/'+id+'/qa-automation',data),
+ resources:id=>api.get('/tenant/workspaces/'+id+'/learning-resources'),
+ resource:(id,resourceId)=>api.get('/tenant/workspaces/'+id+'/learning-resources/'+resourceId),
+ publishResource:(id,data)=>api.post('/tenant/workspaces/'+id+'/learning-resources',data),
+ archiveResource:(id,resourceId,data)=>api.patch('/tenant/workspaces/'+id+'/learning-resources/'+resourceId,data)
+};

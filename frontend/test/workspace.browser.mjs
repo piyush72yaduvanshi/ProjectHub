@@ -329,7 +329,31 @@ try{
  await ownerPage.getByRole('heading',{name:'QA test execution & signoff'}).waitFor();
  await ownerPage.getByLabel('Select test run').selectOption(run.id);
  await ownerPage.getByText('Acceptance run case · PASS',{exact:true}).waitFor();
- await ownerPage.getByRole('button',{name:'Design library',exact:true}).click();
+ // Automation summaries: genuine persisted data; failed reports cannot claim passing, and stale retirement is rejected.
+ const qaAuto=board(owner)+'/qa-automation',qaEnvironmentsPath=board(owner)+'/qa-environments';
+ assert.equal((await expectData(ownerPage,qaAuto)).capabilities.manage,true);
+ await ownerPage.getByRole('button',{name:'QA automation',exact:true}).click();
+ await ownerPage.getByRole('heading',{name:'QA automation & environments'}).waitFor();
+ await ownerPage.getByLabel('Environment name').fill('Acceptance staging');
+ await ownerPage.getByLabel('Environment type').selectOption('STAGING');
+ await ownerPage.getByRole('button',{name:'Register environment',exact:true}).click();
+ await ownerPage.getByRole('status').filter({hasText:'Environment created'}).waitFor();
+ const qaEnvironmentRecord=(await expectData(ownerPage,qaAuto)).environments.find(e=>e.name==='Acceptance staging');
+ assert.ok(qaEnvironmentRecord);
+ const automationSummary={requestId:randomUUID(),environmentId:qaEnvironmentRecord.id,suite:'Acceptance regression summary',commitSha:'a'.repeat(40),startedAt:new Date(Date.now()-60000).toISOString(),finishedAt:new Date().toISOString(),passed:10,failed:2,skipped:1,coveredLines:82,totalLines:100};
+ assert.equal((await request(deliveryViewer.page,qaAuto,'POST',automationSummary)).status(),403);
+ assert.equal((await request(ownerPage,board(foreign)+'/qa-automation')).status(),404);
+ assert.equal((await request(ownerPage,qaAuto,'POST',{...automationSummary,coveredLines:101})).status(),400);
+ const qaRecorded=await expectData(ownerPage,qaAuto,'POST',automationSummary,201);assert.equal(qaRecorded.report.result,'FAILED');
+ const qaReplayed=await expectData(ownerPage,qaAuto,'POST',automationSummary);assert.equal(qaReplayed.replayed,true);assert.equal(qaReplayed.report.id,qaRecorded.report.id);
+ assert.equal((await request(ownerPage,qaAuto,'POST',{...automationSummary,passed:11})).status(),409);
+ await ownerPage.getByRole('button',{name:'Refresh reports'}).click();
+ await ownerPage.getByText('Acceptance regression summary',{exact:true}).waitFor();
+ await ownerPage.getByText('82.0%',{exact:true}).waitFor();
+ await expectData(ownerPage,qaEnvironmentsPath+'/'+qaEnvironmentRecord.id,'PATCH',{expectedUpdatedAt:qaEnvironmentRecord.updatedAt});
+ assert.equal((await request(ownerPage,qaEnvironmentsPath+'/'+qaEnvironmentRecord.id,'PATCH',{expectedUpdatedAt:qaEnvironmentRecord.updatedAt})).status(),409);
+ assert.equal((await request(ownerPage,qaAuto,'POST',{...automationSummary,requestId:randomUUID()})).status(),404);
+  await ownerPage.getByRole('button',{name:'Design library',exact:true}).click();
  await ownerPage.getByRole('heading',{name:'Design library & version review'}).waitFor();
  await ownerPage.getByRole('heading',{name:'Release acceptance prototype APPROVED'}).waitFor();
  // Timesheet / work log RBAC, overlap serialization, independent approval and UI rendering.
@@ -363,6 +387,30 @@ try{
  assert.equal((await expectData(deliveryViewer.page,learning)).goals.length,0);
  await ownerPage.getByRole('button',{name:'Learning & mentorship',exact:true}).click();
  await ownerPage.getByRole('heading',{name:'Acceptance engineering goal'}).waitFor();
+ // Project learning catalog, real browser creation and assignment, archived goal linkage.
+ const resources=board(owner)+'/learning-resources';
+ assert.equal((await expectData(ownerPage,resources)).capabilities.manage,true);
+ assert.equal((await request(deliveryViewer.page,resources,'POST',{title:'Unauthorized guide',kind:'GUIDE',content:'No permission'})).status(),403);
+ assert.equal((await request(ownerPage,board(foreign)+'/learning-resources')).status(),404);
+ await ownerPage.getByRole('button',{name:'Learning resources',exact:true}).click();
+ await ownerPage.getByLabel('Resource title').fill('Acceptance learning guide');
+ await ownerPage.getByLabel('Learning content').fill('Practice the acceptance workflow and explain the result.');
+ await ownerPage.getByRole('button',{name:'Publish resource',exact:true}).click();
+ await ownerPage.getByRole('heading',{name:'Acceptance learning guide',exact:true}).waitFor();
+ const resource=(await expectData(ownerPage,resources)).resources.find(r=>r.title==='Acceptance learning guide');
+ assert.ok(resource);assert.equal(resource.content,undefined);
+ await ownerPage.getByRole('button',{name:'Read resource',exact:true}).click();
+ await ownerPage.getByText('Practice the acceptance workflow and explain the result.',{exact:true}).waitFor();
+ await ownerPage.getByRole('button',{name:'Create learning goal',exact:true}).click();
+ await ownerPage.getByRole('status').filter({hasText:'Learning goal created'}).waitFor();
+ const linked=(await expectData(ownerPage,learning)).goals.find(g=>g.resourceId===resource.id);assert.ok(linked);
+ await expectData(ownerPage,resources+'/'+resource.id,'PATCH',{expectedUpdatedAt:resource.updatedAt});
+ assert.equal((await request(ownerPage,resources+'/'+resource.id,'PATCH',{expectedUpdatedAt:resource.updatedAt})).status(),409);
+ assert.equal((await request(ownerPage,learning,'POST',{title:'Archived resource',objective:'Not allowed',resourceId:resource.id})).status(),404);
+ assert.equal((await request(deliveryViewer.page,resources+'/'+resource.id)).status(),404);
+ await ownerPage.getByRole('button',{name:'Learning & mentorship',exact:true}).click();
+ await ownerPage.getByRole('button',{name:'Resource: Acceptance learning guide',exact:true}).click();
+ await ownerPage.getByText('Practice the acceptance workflow and explain the result.',{exact:true}).waitFor();
  let designToken=(await expectData(ownerPage,designTokens,'POST',{name:'color.acceptance',kind:'COLOR',value:'#112233'},201)).token;
  const tokenApprove={action:'APPROVE',expectedUpdatedAt:designToken.updatedAt};
  assert.equal((await request(ownerPage,designTokens+'/'+designToken.id,'PATCH',tokenApprove)).status(),403);
@@ -389,5 +437,5 @@ try{
  await ownerPage.getByText('Acceptance workflow',{exact:true}).waitFor();
  await deliveryOwner.ctx.close();await deliveryReviewer.ctx.close();await deliveryViewer.ctx.close();
  assert.deepEqual(errors,[],'No uncaught browser JavaScript errors');
- console.log('PASS: actual login, role directory, task create/move, sprint create/start/complete, stale mutation rejection, local RAG citation, blocked prompt, mobile chat, read-only role, cross-tenant denial, role aggregates, issue editing, BDE follow-up and customer scope/session/quotation checks, timesheet overlap prevention, scoped reads, independent approval and stale decisions; learning goals, token version review, signed GitHub deliveries and role isolation; capacity, explicit customer resources, authenticated stream, revocation and client meeting cancellation.');
+ console.log('PASS: actual login, role directory, task create/move, sprint create/start/complete, stale mutation rejection, local RAG citation, blocked prompt, mobile chat, read-only role, cross-tenant denial, role aggregates, issue editing, BDE follow-up and customer scope/session/quotation checks, timesheet overlap prevention, scoped reads, independent approval and stale decisions; learning goals, resource publishing and archival, report ingestion and coverage, token version review, signed GitHub deliveries and role isolation; capacity, explicit customer resources, authenticated stream, revocation and client meeting cancellation.');
 }finally{await browser.close()}

@@ -97,7 +97,7 @@ test('semantic API opt-in reserves quota before provider, uses only authorized e
  Object.assign(process.env,{PROJECTHUB_AI_EXTERNAL:'true',PROJECTHUB_RAG_EXTERNAL:'true',PROJECTHUB_RAG_EMBEDDINGS:'true',OPENAI_API_KEY:'test-only'});
  const app=Fastify();auth(app);let quota=0,semanticCalls=0,composed=0;
  const a={...access,canUseExternal:true,canReadQa:false,canReadDesigns:false,canReadDocs:false,canReadDelivery:false,project:{...access.project,name:'Project',code:'P1',stage:'EXECUTION',status:'ACTIVE'},taskWhere:{companyId,projectId:id,assignedToId:userId}};
- const db={task:{findMany:async({where})=>{assert.deepEqual(where,a.taskWhere);return[{id:'test123',title:'Login',description:'Access system',status:'TODO'}]}},aIRequest:{create:async()=>({id:'test-request'}),update:async()=>{}}};
+ const db={projectLearningResource:{findMany:async()=>[]},task:{findMany:async({where})=>{assert.deepEqual(where,a.taskWhere);return[{id:'test123',title:'Login',description:'Access system',status:'TODO'}]}},aIRequest:{create:async()=>({id:'test-request'}),update:async()=>{}}};
  app.register(createRagRoutes({db,access:async(_db,_u,p)=>p===id?a:null,quota:async()=>{quota++},semantic:async(_q,records)=>{semanticCalls++;assert.equal(quota,1);assert.ok(records.some(r=>r.title==='Login'));throw Error('provider offline')},compose:async({local})=>{composed++;return local}}));
  try{
   const headers={authorization:'Bearer test'},url='/'+id+'/assistant';

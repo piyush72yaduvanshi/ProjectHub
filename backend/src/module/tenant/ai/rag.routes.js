@@ -1,3 +1,4 @@
+import {canReadLearningLibrary,automationReportSelect,learningResourceSelect,automationEvidence,learningEvidence} from './quality-learning.evidence.js';
 import { z } from 'zod';
 import { prisma } from '../../../config/prisma.js';
 import { successResponse,errorResponse } from '../../../utils/response.js';
@@ -20,8 +21,9 @@ const documentText=v=>typeof v==='string'?v:typeof v?.content==='string'?v.conte
 export async function collectEvidence(db,a){
  const limits=[200,100,20,50,30,30,30];
  const [taskLimit,defectLimit,docLimit,designLimit,epicLimit,releaseLimit,runLimit]=limits;
+ const reportLimit=30,resourceLimit=20;
  const where={companyId:a.project.companyId,projectId:a.project.id};
- const [tasks,defects,docs,designs,epics,releases,runs]=await Promise.all([
+ const [tasks,defects,docs,designs,epics,releases,runs,reports,resources]=await Promise.all([
   a.canReadTasks?db.task.findMany({where:a.taskWhere,select:{id:true,title:true,description:true,status:true,priority:true,dueDate:true,storyPoints:true},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:taskLimit+1}):[],
   a.canReadQa?db.defect.findMany({where,select:{id:true,title:true,description:true,severity:true,status:true},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:defectLimit+1}):[],
   a.canReadDocs?db.projectDocument.findMany({where:{...where,deletedAt:null,status:{in:['PUBLISHED','LOCKED']},publishedVersionId:{not:null}},select:{id:true,title:true,publishedVersionId:true},orderBy:{id:"asc"},take:docLimit+1}):[],
@@ -29,10 +31,12 @@ export async function collectEvidence(db,a){
   a.canReadDelivery?db.deliveryEpic.findMany({where,select:{id:true,name:true,goal:true,dueDate:true},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:epicLimit+1}):[],
   a.canReadDelivery?db.deliveryRelease.findMany({where,select:{id:true,version:true,status:true,targetDate:true,releasedAt:true},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:releaseLimit+1}):[],
   a.canReadQa&&a.canReadDelivery?db.testRun.findMany({where,select:{id:true,name:true,status:true,completedAt:true},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:runLimit+1}):[],
+  a.canReadQa?db.projectAutomationReport.findMany({where,select:automationReportSelect,orderBy:[{finishedAt:'desc'},{id:'asc'}],take:reportLimit+1}):[],
+  canReadLearningLibrary(a)?db.projectLearningResource.findMany({where:{...where,archived:false},select:learningResourceSelect,orderBy:[{createdAt:'desc'},{id:'asc'}],take:resourceLimit+1}):[],
  ]);
  const versions=docs.length?await db.documentVersion.findMany({where:{companyId:where.companyId,id:{in:docs.slice(0,docLimit).map(d=>d.publishedVersionId)},status:'PUBLISHED',document:{...where,deletedAt:null,status:{in:['PUBLISHED','LOCKED']}}},select:{id:true,documentId:true,versionNumber:true,compiledContent:true},take:docLimit}):[];
  const p=a.project, visible=tasks.slice(0,taskLimit),m=boardMetrics(visible);
- const sampled=tasks.length>taskLimit||defects.length>defectLimit||docs.length>docLimit||designs.length>designLimit||epics.length>epicLimit||releases.length>releaseLimit||runs.length>runLimit;
+ const sampled=tasks.length>taskLimit||defects.length>defectLimit||docs.length>docLimit||designs.length>designLimit||epics.length>epicLimit||releases.length>releaseLimit||runs.length>runLimit||reports.length>reportLimit||resources.length>resourceLimit;
  const records=[{type:'project',id:p.id,title:p.name,text:'Project '+p.code+' stage '+p.stage+'; status '+p.status+'; target deadline '+date(p.targetEndDate)+'.'}];
  if(a.canReadTasks)records.push({type:'metrics',id:p.id,title:'Task progress, overdue and blocked work',text:'Visible '+a.scope+' task snapshot: '+m.done+' of '+m.total+' non-cancelled tasks completed; '+m.blocked+' blocked; '+m.overdue+' overdue; '+m.completedPoints+' of '+m.points+' story points complete.'+(sampled?' Partial recent-record snapshot.':'')});
  records.push(...visible.map(t=>({type:'task',id:t.id,title:t.title,text:'Task status '+t.status+'; priority '+t.priority+'; due date '+date(t.dueDate)+'. '+(t.description||'')})));
@@ -41,6 +45,7 @@ export async function collectEvidence(db,a){
  records.push(...epics.slice(0,epicLimit).map(e=>({type:'epic',id:e.id,title:e.name,text:'Epic goal '+(e.goal||'not recorded')+'; due '+date(e.dueDate)})));
  records.push(...releases.slice(0,releaseLimit).map(r=>({type:'release',id:r.id,title:'Release '+r.version,text:'Release workflow recorded status '+r.status+'; target '+date(r.targetDate)+'; manually recorded release date '+date(r.releasedAt)+'. Not a live deployment status.'})));
  records.push(...runs.slice(0,runLimit).map(r=>({type:'qa-run',id:r.id,title:r.name,text:'QA run status '+r.status+'; completion date '+date(r.completedAt)+'. A completed run alone is not proof of passing QA.'})));
+ records.push(...reports.slice(0,reportLimit).map(automationEvidence),...resources.slice(0,resourceLimit).map(learningEvidence));
  for(const d of docs.slice(0,docLimit)){
    const v=versions.find(v=>v.id===d.publishedVersionId&&v.documentId===d.id);
    if(v)records.push({type:'published-document',id:d.id,title:d.title+' v'+v.versionNumber,text:documentText(v.compiledContent)});
@@ -53,7 +58,7 @@ export function createRagRoutes({db=prisma,access=getWorkspaceAccess,quota=reser
   fastify.get('/:projectId/assistant/capabilities',guard,async(req,reply)=>{
    const a=await access(db,req.user,req.params.projectId);
    if(!a)return reply.code(404).send(errorResponse('NOT_FOUND','Project workspace unavailable'));
-   return successResponse({externalAvailable:enabled()&&a.canUseExternal,semanticAvailable:semanticEnabled()&&a.canUseExternal,persistentAvailable:persistentEnabled()&&a.canUseExternal,corpusAvailable:corpusEnabled()&&a.canUseExternal,scope:a.scope,readOnly:true,referenceTypes:['project',...(a.canReadTasks?['task','metrics']:[]),...(a.canReadQa?['defect']:[]),...(a.canReadDocs?['published-document']:[]),...(a.canReadDesigns?['design']:[]),...(a.canReadDelivery?['epic','release']:[]),...(a.canReadQa&&a.canReadDelivery?['qa-run']:[])]});
+   return successResponse({externalAvailable:enabled()&&a.canUseExternal,semanticAvailable:semanticEnabled()&&a.canUseExternal,persistentAvailable:persistentEnabled()&&a.canUseExternal,corpusAvailable:corpusEnabled()&&a.canUseExternal,scope:a.scope,readOnly:true,referenceTypes:['project',...(a.canReadTasks?['task','metrics']:[]),...(a.canReadQa?['defect','automation-report']:[]),...(canReadLearningLibrary(a)?['learning-resource']:[]),...(a.canReadDocs?['published-document']:[]),...(a.canReadDesigns?['design']:[]),...(a.canReadDelivery?['epic','release']:[]),...(a.canReadQa&&a.canReadDelivery?['qa-run']:[])]});
   });
   fastify.delete('/:projectId/assistant/vector-cache',guard,async(req,reply)=>{
    const a=await access(db,req.user,req.params.projectId);

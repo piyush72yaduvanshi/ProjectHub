@@ -7,7 +7,7 @@ import {createTenantAuditLog} from '../shared/tenant.helpers.js';
 
 const stamp=z.string().datetime({offset:true}).transform(v=>new Date(v));
 const text=(max,min=1)=>z.string().trim().min(min).max(max);
-const goalInput=z.object({title:text(160,2),objective:text(2000),learnerId:z.string().uuid().optional(),dueAt:stamp.optional()}).strict();
+const goalInput=z.object({title:text(160,2),objective:text(2000),learnerId:z.string().uuid().optional(),dueAt:stamp.optional(),resourceId:z.string().uuid().optional()}).strict();
 const goalAction=z.object({action:z.enum(['SUBMIT','COMPLETE','REQUEST_CHANGES']),expectedUpdatedAt:stamp,note:text(2000)}).strict();
 export const tokenInput=z.object({name:z.string().trim().regex(/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/).max(96),kind:z.enum(['COLOR','SPACING','RADIUS','FONT_FAMILY','FONT_SIZE']),value:text(120),description:text(500).optional()}).strict().superRefine((v,ctx)=>{
  const valid=v.kind==='COLOR'?/^#[0-9a-f]{6}$/i.test(v.value):v.kind==='FONT_FAMILY'?/^[A-Za-z][A-Za-z0-9 -]{0,59}$/.test(v.value):/^(?:0|[1-9][0-9]{0,2})px$/.test(v.value)&&(v.kind!=='FONT_SIZE'||parseInt(v.value)>=8&&parseInt(v.value)<=128);
@@ -20,7 +20,7 @@ const scope=a=>({companyId:a.project.companyId,projectId:a.project.id});
 const learn=a=>a?.canManageTasks||a?.canUpdateOwnTasks;
 const review=a=>a?.canManageTasks&&a.can('learning.review');
 const learningWhere=(a,u)=>({...scope(a),...(!review(a)?{learnerId:u.id}:{})});
-const goalSelect={id:true,title:true,objective:true,evidence:true,feedback:true,dueAt:true,status:true,learnerId:true,reviewerId:true,updatedAt:true,learner:{select:{id:true,name:true}},reviewer:{select:{id:true,name:true}}};
+const goalSelect={id:true,resourceId:true,resource:{select:{title:true}},title:true,objective:true,evidence:true,feedback:true,dueAt:true,status:true,learnerId:true,reviewerId:true,updatedAt:true,learner:{select:{id:true,name:true}},reviewer:{select:{id:true,name:true}}};
 const tokenSelect={id:true,name:true,kind:true,value:true,description:true,version:true,status:true,createdById:true,reviewerId:true,feedback:true,updatedAt:true};
 const audit=(tx,a,u,action,entityType,entityId,newValues)=>createTenantAuditLog({companyId:a.project.companyId,actorUserId:u.id,action,entityType,entityId,newValues},tx);
 export function learningPatch(row,a,user,p){
@@ -71,7 +71,8 @@ export function createAdvancedRoutes({db=prisma,access=getWorkspaceAccess}={}){
      const user=await tx.user.findFirst({where:{id:learnerId,companyId:live.project.companyId,status:'ACTIVE',deletedAt:null},select:{id:true,companyId:true,scope:true}});
      if(!user||!learn(await access(tx,user,live.project.id)))throw problem(400,'Learner must be an active authorized project contributor');
     }
-    const g=await tx.projectLearningGoal.create({data:{...scope(live),learnerId,createdById:req.user.id,title:p.title,objective:p.objective,dueAt:p.dueAt},select:goalSelect});
+    if(p.resourceId&&!await tx.projectLearningResource.findFirst({where:{...scope(live),id:p.resourceId,archived:false},select:{id:true}}))throw problem(404,'Learning resource unavailable');
+    const g=await tx.projectLearningGoal.create({data:{...scope(live),learnerId,createdById:req.user.id,title:p.title,objective:p.objective,dueAt:p.dueAt,resourceId:p.resourceId},select:goalSelect});
     await audit(tx,live,req.user,'LEARNING_GOAL_CREATED','ProjectLearningGoal',g.id,{learnerId,status:g.status});
     return g;
    });

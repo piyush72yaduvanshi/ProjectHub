@@ -1,3 +1,4 @@
+import {canReadLearningLibrary,automationReportSelect,learningResourceSelect,automationEvidence,learningEvidence} from './quality-learning.evidence.js';
 // Keyset pagination over all currently authorized supported record types.
 // Never accept a caller-supplied tenant, cursor, passage, or permission.
 import {makeSources,redact} from './rag.engine.js';
@@ -53,5 +54,7 @@ export async function* collectCorpusPages(db,a,{now=new Date()}={}){
   for await(const rows of keyset(db.deliveryEpic,where,{id:true,name:true,goal:true,dueDate:true}))yield pageSources(rows.map(e=>({type:'epic',id:e.id,title:e.name,text:'Epic goal '+(e.goal||'not recorded')+'; due '+date(e.dueDate)})));
   for await(const rows of keyset(db.deliveryRelease,where,{id:true,version:true,status:true,targetDate:true,releasedAt:true}))yield pageSources(rows.map(r=>({type:'release',id:r.id,title:'Release '+r.version,text:'Release workflow recorded status '+r.status+'; target '+date(r.targetDate)+'; manually recorded release date '+date(r.releasedAt)+'. Not a live deployment status.'})));
  }
+ if(a.canReadQa)for await(const rows of keyset(db.projectAutomationReport,where,automationReportSelect))yield pageSources(rows.map(automationEvidence));
+ if(canReadLearningLibrary(a))for await(const rows of keyset(db.projectLearningResource,{...where,archived:false},learningResourceSelect))yield pageSources(rows.map(learningEvidence));
  if(a.canReadQa&&a.canReadDelivery)for await(const rows of keyset(db.testRun,where,{id:true,name:true,status:true,completedAt:true}))yield pageSources(rows.map(r=>({type:'qa-run',id:r.id,title:r.name,text:'QA run status '+r.status+'; completion date '+date(r.completedAt)+'. A completed run alone is not proof of passing QA.'})));
 }

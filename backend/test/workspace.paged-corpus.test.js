@@ -17,7 +17,7 @@ async function flatten(iterator){const out=[];for await(const page of iterator)o
 test('complete keyset traversal exceeds old limit without dropping records; metrics aggregate every page',async()=>{
  const all=Array.from({length:1100},(_,i)=>task(i+1));let reads=0;
  const a=access(scope);
- const db={task:{findMany:async({where,take,orderBy})=>{reads++;assert.deepEqual(where.AND[0],a.taskWhere);assert.equal(take,PAGE_RECORDS);assert.deepEqual(orderBy,{id:'asc'});return all.filter(x=>!where.AND[1]||x.id>where.AND[1].id.gt).slice(0,take)}}};
+ const db={projectLearningResource:{findMany:async()=>[]},task:{findMany:async({where,take,orderBy})=>{reads++;assert.deepEqual(where.AND[0],a.taskWhere);assert.equal(take,PAGE_RECORDS);assert.deepEqual(orderBy,{id:'asc'});return all.filter(x=>!where.AND[1]||x.id>where.AND[1].id.gt).slice(0,take)}}};
  const sources=await flatten(collectCorpusPages(db,a));
  assert.equal(sources.length,1102);assert.equal(new Set(sources.map(s=>s.digest)).size,1102);assert.ok(reads>30);
  assert.match(sources.find(s=>s.type==='metrics').text,/0 of 1100/);assert.equal(sources.filter(s=>s.type==='task').at(-1).recordId,id(1100));
