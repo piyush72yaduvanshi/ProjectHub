@@ -650,6 +650,7 @@ model Company {
   designTokens ProjectDesignToken[]
   githubEvents ProjectGitHubEvent[]
   designRevisionEvents ProjectDesignRevisionEvent[]
+  leaveRequests ProjectLeaveRequest[]
   stagingItems           StagingItem[]
 
   queries                Query[]
@@ -900,6 +901,8 @@ model User {
   @@index([managerId])
   @@index([scope])
   @@unique([companyId,id],map:"users_tenant_identity_key")
+  leaveRequests ProjectLeaveRequest[]
+
   @@map("users")
 }
 
@@ -1510,6 +1513,7 @@ model Project {
   designTokens ProjectDesignToken[]
   githubEvents ProjectGitHubEvent[]
   designRevisionEvents ProjectDesignRevisionEvent[]
+  leaveRequests ProjectLeaveRequest[]
   taskRules ProjectTaskRule[]
   clientResources ProjectClientResource[]
   clientMeetings ProjectClientMeeting[]
@@ -4409,4 +4413,26 @@ model ProjectDesignRevisionEvent {
   @@unique([companyId,projectId,requestId],map:"design_revision_request_key")
   @@index([companyId,projectId,changedAt],map:"design_revision_project_date_idx")
   @@map("project_design_revision_events")
+}
+
+model ProjectLeaveRequest {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  userId String @db.Uuid
+  requestId String @db.Uuid
+  startAt DateTime
+  endAt DateTime
+  status String @default("PENDING") @db.VarChar(16)
+  decidedById String? @db.Uuid
+  decidedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  company Company @relation(fields:[companyId],references:[id])
+  project Project @relation(fields:[companyId,projectId],references:[companyId,id],onDelete:Cascade)
+  user User @relation(fields:[userId],references:[id])
+  @@unique([companyId,userId,requestId],map:"project_leave_request_key")
+  @@index([companyId,projectId,status,startAt],map:"project_leave_project_status_idx")
+  @@index([companyId,userId,status,startAt],map:"project_leave_member_status_idx")
+  @@map("project_leave_requests")
 }

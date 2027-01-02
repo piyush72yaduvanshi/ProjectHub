@@ -15,3 +15,5 @@ input:focus-visible,button:focus-visible{outline:3px solid #a6b8ff;outline-offse
 .message{min-height:22px;margin:13px 0 0;overflow-wrap:anywhere;color:#ffc9a8}
 footer{font-size:12px;color:#96a7c0;line-height:1.6;margin-top:17px}
 @media(max-width:500px){body{padding:20px}section{padding:20px}}
+
+.offline{margin-top:18px}.offline h2{font-size:19px;margin:0 0 10px}.offline label{margin-top:10px}.offline select{font:inherit;width:100%;background:#0c1628;color:white;padding:10px;border:1px solid #465773;border-radius:8px}.offline .secondary{background:#31415d;margin-top:10px}.offline .offline-task{margin:12px 0;padding:10px;border:1px solid #30415c;border-radius:8px}.offline [hidden]{display:none}body{place-items:start center}#offline-context,#offline-status{overflow-wrap:anywhere}

@@ -17,8 +17,14 @@
         <p id="message" class="message" role="status" aria-live="polite"></p>
       </form>
     </section>
-    <footer>Requires a network connection and a deployed ProjectHub server. Local credentials stay isolated by server.</footer>
+    <section class="offline"><h2>Offline task work</h2><p>Open an encrypted work packet exported from your authorized project board. Edit task status drafts without a server connection. Save the encrypted packet, then import it on the board after reconnecting. Nothing is applied offline.</p>
+    <label for="offline-file">Encrypted work packet</label><input type="file" id="offline-file" accept=".phwork,application/json">
+    <label for="offline-password">Packet passphrase</label><input type="password" id="offline-password" autocomplete="off" maxlength="256">
+    <button type="button" id="offline-open">Open encrypted packet</button><p id="offline-status" role="status" aria-live="polite"></p>
+    <div id="offline-editor" hidden><p id="offline-context"></p><div id="offline-tasks"></div><button type="button" id="offline-save">Save encrypted drafts</button><button type="button" id="offline-close" class="secondary">Close packet and clear memory</button></div>
+    </section>
+    <footer>Online sign-in requires a deployed ProjectHub server. Offline packets expire seven days after export; keep the passphrase private and delete the file after synchronization.</footer>
   </main>
-  <script src="./launcher.js" defer></script>
+  <script src="./launcher.js" defer></script><script type="module" src="./offline-editor.mjs"></script>
 </body>
 </html>
