@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID,createHmac} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
+import {encryptPacket} from '../src/lib/offline-packet.mjs';
 const base='http://127.0.0.1:4173',api='http://127.0.0.1:5000/api/v1';
 if(process.env.PROJECTHUB_CI_ACCEPTANCE!=='true'||!process.env.ACCEPTANCE_FIXTURE)throw Error('Isolated acceptance fixture required');
 const {admins,viewers,bdes,customers,accounts,reviewers,hook,qaRunner,designHook}=JSON.parse(await readFile(process.env.ACCEPTANCE_FIXTURE,'utf8'));
@@ -121,6 +122,44 @@ try{
  assert.equal(calendarResponse.status(),200,await calendarResponse.text());
  assert.ok((await calendarResponse.json()).data.members.some(m=>m.userId===owner.userId));
  assert.equal((await request(page,board(foreign)+'/sprints/'+created.sprintId+'/calendar-forecast','POST',pattern)).status(),404);
+ // An independent leave decision becomes busy time, and the allocator only assigns a fresh preview.
+ const leavePath=board(owner)+'/leave',leaveStart=new Date(Date.now()+86400000),leaveEnd=new Date(+leaveStart+3600000);
+ const allDays={weekdays:[0,1,2,3,4,5,6],startMinute:0,endMinute:1440,utcOffsetMinutes:0};
+ const forecastPath=board(owner)+'/sprints/'+created.sprintId+'/calendar-forecast';
+ const beforeLeave=(await (await request(page,forecastPath,'POST',allDays)).json()).data.members.find(m=>m.userId===owner.userId);
+ const leavePayload={requestId:randomUUID(),startAt:leaveStart.toISOString(),endAt:leaveEnd.toISOString()};
+ const asked=await request(page,leavePath,'POST',leavePayload);
+ assert.equal(asked.status(),201,await asked.text());
+ const lr=(await asked.json()).data.request;
+ assert.equal((await request(page,leavePath,'POST',leavePayload)).status(),200);
+ const decision={action:'APPROVED',expectedUpdatedAt:lr.updatedAt};
+ assert.equal((await request(page,leavePath+'/'+lr.id,'PATCH',decision)).status(),403);
+ const leaveReviewer=await newPage(reviewers[0]);
+ try{
+  assert.equal((await request(leaveReviewer.page,leavePath+'/'+lr.id,'PATCH',decision)).status(),200);
+  assert.equal((await request(leaveReviewer.page,leavePath+'/'+lr.id,'PATCH',decision)).status(),409);
+ }finally{await leaveReviewer.ctx.close()}
+ const afterLeave=(await (await request(page,forecastPath,'POST',allDays)).json()).data.members.find(m=>m.userId===owner.userId);
+ assert.ok(afterLeave.busyMinutes>=beforeLeave.busyMinutes);assert.ok(afterLeave.busyMinutes>=60);
+ const made=await request(page,board(owner)+'/tasks','POST',{title:'Offline allocation acceptance',sprintId:created.sprintId,priority:'HIGH'});
+ assert.equal(made.status(),201,await made.text());
+ let task=(await (await request(page,board(owner))).json()).data.tasks.find(t=>t.title==='Offline allocation acceptance');
+ assert.equal((await request(page,board(owner)+'/tasks/'+task.id,'PATCH',{estimatedMinutes:30,expectedUpdatedAt:task.updatedAt})).status(),200);
+ const alloc=board(owner)+'/sprints/'+created.sprintId+'/allocate/',payload={pattern:allDays,memberIds:[owner.userId]};
+ const previewRes=await request(page,alloc+'preview','POST',payload);assert.equal(previewRes.status(),200,await previewRes.text());
+ const preview=(await previewRes.json()).data;assert.ok(preview.assignments.some(a=>a.taskId===task.id&&a.userId===owner.userId));
+ const applyRes=await request(page,alloc+'apply','POST',{...payload,digest:preview.digest,asOf:preview.asOf});
+ assert.equal(applyRes.status(),200,await applyRes.text());assert.equal((await request(page,alloc+'apply','POST',{...payload,digest:preview.digest,asOf:preview.asOf})).status(),409);
+ const current=(await (await request(page,board(owner))).json()).data;task=current.tasks.find(t=>t.id===task.id);assert.equal(task.assignedToId,owner.userId);
+ const passphrase=randomUUID(),encrypted=await encryptPacket({version:1,origin:base,projectId:owner.projectId,...current.offlineContext,createdAt:new Date().toISOString(),tasks:[{id:task.id,title:task.title,baseStatus:task.status,desiredStatus:'IN_PROGRESS',updatedAt:task.updatedAt}]},passphrase);
+ await page.getByRole('button',{name:'Offline task work',exact:true}).click();
+ await page.getByLabel('Encrypted work file').setInputFiles({name:'draft.phwork',mimeType:'application/octet-stream',buffer:Buffer.from(encrypted)});
+ await page.getByLabel('Import passphrase').fill(passphrase);
+ await page.getByRole('button',{name:'Review encrypted work'}).click();
+ await page.getByText('READY',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Sync ready changes'}).click();
+ await page.getByText('APPLIED',{exact:true}).waitFor();
+ assert.equal((await (await request(page,board(owner))).json()).data.tasks.find(t=>t.id===task.id).status,'IN_PROGRESS');
  // Portfolio selection returns only authorized sprint facts and preserves missing plans.
  const portfolioPath=api+'/tenant/workspaces/portfolio-capacity';
  const range={startsAt:cap.sprint.startsAt,endsAt:cap.sprint.endsAt};

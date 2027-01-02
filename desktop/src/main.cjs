@@ -3,6 +3,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session, shell } = 
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { normalizeOrigin, samePortal, safeExternal, allowedDownload, portalPartition, clipboardWriteOnly } = require('./security.cjs');
+const { configFrom,fetchManifest,downloadVerified } = require('./updates.cjs');
 const { readSettings, writeSettings, deleteSettings } = require('./settings.cjs');
 
 const launcherURL = 'projecthub-app://launcher/index.html';
@@ -71,6 +72,24 @@ async function askExternal(window, url) {
 function openRoute(route) {
   if (active(portal) && currentOrigin) portal.loadURL(new URL(route, currentOrigin).href).catch(() => {});
 }
+let updateBusy=false;
+async function checkForUpdate(manual=false){
+ if(updateBusy||quitting)return;
+ updateBusy=true;
+ try{
+  const cfg=configFrom(await fs.readFile(path.join(__dirname,'update-channel.json'),'utf8'));
+  if(!cfg){if(manual)await dialog.showMessageBox({message:'Signed update channel is not configured for this build.'});return}
+  const update=await fetchManifest(cfg,{currentVersion:app.getVersion(),platform:process.platform,arch:process.arch});
+  if(!update){if(manual)await dialog.showMessageBox({message:'No newer signed update is available for this platform.'});return}
+  if(quitting)return;
+  const consent=await dialog.showMessageBox({type:'question',message:'Verified release '+update.version+' is available',detail:'Download the signed artifact for manual installation? Use only the official OS-signed installer.',buttons:['Later','Download verified update'],defaultId:0,cancelId:0,noLink:true});
+  if(consent.response!==1||quitting)return;
+  const file=await downloadVerified(update.artifact,cfg,userData());
+  const result=await dialog.showMessageBox({type:'info',message:'Update downloaded and integrity verified',detail:'Install only after confirming your operating system trusts the publisher. ProjectHub will not execute the downloaded installer.',buttons:['Close','Show downloaded file'],defaultId:0,cancelId:0});
+  if(result.response===1)shell.showItemInFolder(file);
+ }catch{if(manual&&!quitting)await dialog.showMessageBox({type:'warning',message:'Update check failed. No unverified update was installed.'})}
+ finally{updateBusy=false}
+}
 function buildMenu() {
   const isMac = process.platform === 'darwin';
   const menu = [
@@ -81,6 +100,8 @@ function buildMenu() {
       { label: 'Platform admin', click: () => openRoute('/admin/login') },
       { label: 'Customer portal', click: () => openRoute('/customer') },
       { type: 'separator' },
+      { label: 'Check for signed update…', click: () => { void checkForUpdate(true); } },
+      { label: 'Offline task work…', click: () => { if (!busy) void showLauncher(); } },
       { label: 'Change server…', click: () => { if (!busy) void showLauncher(); } },
       { label: 'Clear local session…', click: () => { void confirmClear(); } },
       { type: 'separator' }, { role: isMac ? 'close' : 'quit' }
@@ -94,7 +115,9 @@ function buildMenu() {
 const localFiles = new Map([
   ['/index.html', ['launcher.html', 'text/html; charset=utf-8']],
   ['/launcher.css', ['launcher.css', 'text/css; charset=utf-8']],
-  ['/launcher.js', ['launcher.js', 'text/javascript; charset=utf-8']]
+  ['/launcher.js', ['launcher.js', 'text/javascript; charset=utf-8']],
+  ['/offline-packet.mjs', ['offline-packet.mjs', 'text/javascript; charset=utf-8']],
+  ['/offline-editor.mjs', ['offline-editor.mjs', 'text/javascript; charset=utf-8']]
 ]);
 function registerLauncherProtocol(ses) {
   ses.protocol.handle('projecthub-app', async request => {
@@ -162,6 +185,20 @@ ipcMain.handle('desktop:settings', event => {
   assertLauncher(event);
   return { origin: currentOrigin || '', message: statusMessage, testMode };
 });
+ipcMain.handle('desktop:save-packet',async (event,data)=>{
+ assertLauncher(event);
+ if(busy||typeof data!=='string'||Buffer.byteLength(data)>131072)return {ok:false,message:'Invalid or oversized encrypted packet.'};
+ try{
+  const envelope=JSON.parse(data);
+  if(!envelope||Object.keys(envelope).sort().join(',')!=='ciphertext,format,iv,salt'||envelope.format!=='projecthub-offline-v1'||![envelope.ciphertext,envelope.iv,envelope.salt].every(v=>typeof v==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(v)))return {ok:false,message:'Only encrypted packets can be saved.'};
+  busy=true;
+  const file=await dialog.showSaveDialog(launcher,{title:'Save encrypted work packet',defaultPath:'projecthub-work.phwork',filters:[{name:'Encrypted ProjectHub work',extensions:['phwork']}]});
+  if(file.canceled||!file.filePath)return {ok:false,message:'Save cancelled.'};
+  // Exclusive creation prevents accidentally replacing another offline draft.
+  await fs.writeFile(file.filePath,data,{mode:0o600,flag:'wx'});
+  return {ok:true};
+ }catch{return {ok:false,message:'Could not save packet. Choose a new filename.'}}finally{busy=false}
+});
 ipcMain.handle('desktop:connect', async (event, address) => {
   assertLauncher(event);
   if (busy) return { ok: false, message: 'A connection is already in progress.' };
@@ -216,5 +253,6 @@ else {
     try { const settings = await readSettings(userData(), options); currentOrigin = settings?.origin || null; }
     catch (error) { statusMessage = error.message; }
     if (currentOrigin) await showPortal(currentOrigin); else await showLauncher(statusMessage);
+    if(app.isPackaged)setTimeout(()=>void checkForUpdate(),10000).unref();
   }).catch(() => app.quit());
 }

@@ -1,3 +1,4 @@
+import leaveRoutes from './module/tenant/workspace/leave.routes.js';
 import {createDesignReceiver,createDesignActivity} from './module/tenant/integrations/design-feed.routes.js';
 import {createQaRunnerReceiver} from './module/tenant/integrations/qa-runner.routes.js';
 import qualityLearningRoutes from './module/tenant/workspace/quality-learning.routes.js';
@@ -128,6 +129,7 @@ await fastify.register(tenantBillingRoutes, { prefix: '/api/v1/tenant/billing' }
 await fastify.register(tenantFinanceRoutes,{prefix:'/api/v1/tenant/finance'});
 await fastify.register(tenantDeliveryRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantWorkLogRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await fastify.register(leaveRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(capacityRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(taskRuleRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(clientDeliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});

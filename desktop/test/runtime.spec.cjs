@@ -1,5 +1,6 @@
 'use strict';
 const {test}=require('node:test');
+const {randomUUID}=require('node:crypto');
 const assert=require('node:assert/strict');
 const http=require('node:http');
 const fs=require('node:fs/promises');
@@ -34,6 +35,21 @@ test('native window uses sandboxed portal, isolates navigation and clears local 
   try{
     const launcher=await app.firstWindow();
     await launcher.getByRole('heading',{name:'Connect your workspace'}).waitFor();
+    const {encryptPacket,decryptPacket}=await import('../src/offline-packet.mjs');
+    const draft={version:1,origin:inside.origin,companyId:randomUUID(),actorId:randomUUID(),projectId:randomUUID(),createdAt:new Date().toISOString(),tasks:[{id:randomUUID(),title:'Native offline task',baseStatus:'TODO',desiredStatus:'TODO',updatedAt:new Date().toISOString()}]};
+    const pass=randomUUID(),encrypted=await encryptPacket(draft,pass),savePath=path.join(profile,'test-work.phwork');
+    await launcher.locator('#offline-file').setInputFiles({name:'test-work.phwork',mimeType:'application/octet-stream',buffer:Buffer.from(encrypted)});
+    await launcher.locator('#offline-password').fill(pass);
+    await launcher.locator('#offline-open').click();
+    await launcher.getByText('Offline drafts opened. No network requests were made.').waitFor();
+    await launcher.locator('#offline-tasks select').selectOption('IN_PROGRESS');
+    await app.evaluate(({dialog},file)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:file})},savePath);
+    await launcher.locator('#offline-save').click();
+    await launcher.getByText('Encrypted drafts saved. Import this file on your project board after reconnecting.').waitFor();
+    const saved=await decryptPacket(await fs.readFile(savePath,'utf8'),pass);assert.equal(saved.tasks[0].desiredStatus,'IN_PROGRESS');
+    await launcher.locator('#offline-close').click();
+    assert.equal(await launcher.locator('#offline-tasks select').count(),0);
+
     await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})});
     await launcher.locator('#origin').fill(inside.origin);await launcher.locator('#submit').click();
     await launcher.getByText('Connection cancelled.',{exact:true}).waitFor();

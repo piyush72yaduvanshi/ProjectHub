@@ -318,7 +318,13 @@ export const tenantAdvancedService={
  decide:(id,kind,entryId,data)=>api.patch('/tenant/workspaces/'+id+'/'+kind+'/'+entryId,data)
 };
 
+export const tenantLeaveService={
+ list:id=>api.get('/tenant/workspaces/'+id+'/leave'),
+ request:(id,data)=>api.post('/tenant/workspaces/'+id+'/leave',data),
+ decide:(id,leaveId,data)=>api.patch('/tenant/workspaces/'+id+'/leave/'+leaveId,data)
+};
 export const tenantCapacityService={
+ allocate:(projectId,sprintId,action,data)=>api.post('/tenant/workspaces/'+projectId+'/sprints/'+sprintId+'/allocate/'+action,data),
  forecast:(projectId,sprintId,body)=>api.post('/tenant/workspaces/'+projectId+'/sprints/'+sprintId+'/calendar-forecast',body),
  portfolio:body=>api.post('/tenant/workspaces/portfolio-capacity',body),
  get:(projectId,sprintId)=>api.get('/tenant/workspaces/'+projectId+'/sprints/'+sprintId+'/capacity'),

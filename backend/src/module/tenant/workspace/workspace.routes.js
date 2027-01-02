@@ -95,7 +95,7 @@ export function createWorkspaceRoutes({db=prisma,access=getWorkspaceAccess}={}){
     ]);
     const visible=tasks.slice(0,500);
     const {ownerId,companyId,...project}=a.project;
-    return successResponse({project,capabilities:publicCapabilities(a),tasks:visible.map(t=>safeTask(t,a.project.companyId)),sprints,members,metrics:boardMetrics(visible),sampled:tasks.length>500});
+    return successResponse({project,offlineContext:a.canManageTasks||a.canUpdateOwnTasks?{actorId:req.user.id,companyId:a.project.companyId}:null,capabilities:publicCapabilities(a),tasks:visible.map(t=>safeTask(t,a.project.companyId)),sprints,members,metrics:boardMetrics(visible),sampled:tasks.length>500});
   }));
   fastify.post('/:projectId/tasks',guard,run(async(req,reply,a)=>{
    const p=createTaskInput.safeParse(req.body);
