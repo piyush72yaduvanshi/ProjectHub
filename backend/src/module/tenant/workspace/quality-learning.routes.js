@@ -36,7 +36,7 @@ export function normalizeAutomation(p,now=new Date()){
 export const readLearning=a=>!!a?.canReadTasks&&a.scope!=='overview';
 export const manageLearning=a=>readLearning(a)&&a.canManageTasks&&a.can('learning.review');
 const envSelect={id:true,name:true,kind:true,description:true,retired:true,createdAt:true,updatedAt:true};
-const reportSelect={id:true,environmentId:true,environment:{select:{name:true,kind:true,retired:true}},requestId:true,suite:true,commitSha:true,startedAt:true,finishedAt:true,passed:true,failed:true,skipped:true,coveredLines:true,totalLines:true,result:true,createdAt:true};
+export const reportSelect={source:true,id:true,environmentId:true,environment:{select:{name:true,kind:true,retired:true}},requestId:true,suite:true,commitSha:true,startedAt:true,finishedAt:true,passed:true,failed:true,skipped:true,coveredLines:true,totalLines:true,result:true,createdAt:true};
 const resourceSelect={id:true,title:true,kind:true,content:true,archived:true,createdAt:true,updatedAt:true};
 const audit=(tx,a,u,action,entityType,entityId,newValues)=>createTenantAuditLog({companyId:a.project.companyId,actorUserId:u.id,action,entityType,entityId,newValues},tx);
 const qaRead=a=>a?.canReadQa;
@@ -106,7 +106,7 @@ export function createQualityLearningRoutes({db=prisma,access=getWorkspaceAccess
    const previous=async(tx,a)=>{
     const row=await tx.projectAutomationReport.findUnique({where:{companyId_projectId_requestId:{...scope(a),requestId:p.requestId}},select:{...reportSelect,payloadDigest:true,createdById:true}});
     if(!row)return null;
-    if(row.payloadDigest!==p.payloadDigest||row.createdById!==req.user.id)throw problem(409,'Import request ID already used');
+    if(row.payloadDigest!==p.payloadDigest||row.createdById!==req.user.id||(row.source??'MANUAL')!=='MANUAL')throw problem(409,'Import request ID already used');
     const {payloadDigest,createdById,...report}=row;
     return {report,replayed:true};
    };

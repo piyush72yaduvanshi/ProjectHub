@@ -71,6 +71,46 @@ export async function reconcileLedger(db,user,id,input){
   return {entry:result,replayed:false};
  });
 }
+const statementLine=z.object({statementReference:z.string().trim().min(2).max(120),ledgerReference:z.string().trim().min(2).max(80),kind:z.enum(cash),currency:z.enum(currencies),amount,bookedDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{const d=new Date(v+'T00:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===v})}).strict();
+export const batchStatementInput=z.object({projectId:z.string().uuid(),rows:z.array(statementLine).min(1).max(100)}).strict().superRefine((v,ctx)=>{
+ const refs=new Set(),ledger=new Set();
+ for(const [i,row] of v.rows.entries()){
+  const key=row.kind+'|'+row.ledgerReference;
+  if(refs.has(row.statementReference)||ledger.has(key))ctx.addIssue({code:'custom',path:['rows',i],message:'Duplicate statement or ledger reference'});
+  refs.add(row.statementReference);ledger.add(key);
+ }
+});
+export async function matchStatementBatch(db,user,input,{apply=false}={}){
+ return serializableTransaction(db,async tx=>{
+  const project=await tx.project.findFirst({where:{...projectForLedger(user),id:input.projectId},select:{id:true}});
+  if(!project)throw err(404,'Project unavailable for statement matching');
+  const where={companyId:user.companyId,projectId:project.id};
+  const candidates=await tx.projectLedgerEntry.findMany({where:{...where,OR:input.rows.map(r=>({kind:r.kind,reference:r.ledgerReference}))},select:{id:true,kind:true,reference:true,currency:true,amount:true,effectiveAt:true,statementReference:true,reconciledAt:true}});
+  // Only check whether supplied statement references are used. Never return other-project data.
+  const reused=await tx.projectLedgerEntry.findMany({where:{companyId:user.companyId,statementReference:{in:input.rows.map(r=>r.statementReference)}},select:{statementReference:true,id:true}});
+  const byRef=new Map(candidates.map(r=>[r.kind+'|'+r.reference,r])),byStatement=new Map(reused.map(r=>[r.statementReference,r.id]));
+  const matched=input.rows.map(line=>{
+   const entry=byRef.get(line.kind+'|'+line.ledgerReference);
+   const booked=+new Date(line.bookedDate+'T00:00:00Z'),effective=entry?+new Date(new Date(entry.effectiveAt).toISOString().slice(0,10)+'T00:00:00Z'):0;
+   let status='MATCH';
+   if(!entry)status='NO_MATCH';
+   else if(entry.currency!==line.currency||!new Prisma.Decimal(entry.amount).eq(line.amount)||booked<effective||booked-effective>7*86400000)status='MISMATCH';
+   else if(entry.reconciledAt)status=entry.statementReference===line.statementReference?'ALREADY_MATCHED':'CONFLICT';
+   else if(byStatement.has(line.statementReference))status='CONFLICT';
+   return {statementReference:line.statementReference,ledgerReference:line.ledgerReference,kind:line.kind,status,entryId:entry?.id??null};
+  });
+  if(!apply)return {rows:matched,applied:0};
+  if(matched.some(r=>!['MATCH','ALREADY_MATCHED'].includes(r.status)))throw err(409,'Batch has unmatched or conflicting rows; preview and submit only exact matches');
+  let applied=0;
+  for(const [i,m] of matched.entries()){
+   if(m.status==='ALREADY_MATCHED')continue;
+   const line=input.rows[i],entry=await tx.projectLedgerEntry.update({where:{...where,id:m.entryId,reconciledAt:null},data:{statementReference:line.statementReference,reconciledAt:new Date(),reconciledById:user.id},select:{id:true}});
+   await createTenantAuditLog({companyId:user.companyId,actorUserId:user.id,action:'PROJECT_LEDGER_BATCH_RECONCILED',entityType:'ProjectLedgerEntry',entityId:entry.id,newValues:{statementReference:line.statementReference,amount:line.amount,currency:line.currency,bookedDate:line.bookedDate}},tx);
+   applied++;
+  }
+  return {rows:matched,applied};
+ });
+}
 export default async function financeRoutes(app){
  const read={preHandler:[app.authenticate,requireTenantPermission('finance.read')]};
  const manage={preHandler:[app.authenticate,requireTenantPermission('finance.read'),requireTenantPermission('finance.manage')]};
@@ -95,6 +135,11 @@ export default async function financeRoutes(app){
   if(!parsed.success)return reply.code(400).send(errorResponse('VALIDATION','Valid project, reference, positive decimal amount, currency, date and matching invoice/receipt required'));
   try{const result=await recordLedger(prisma,req.user,parsed.data);return reply.code(result.replayed?200:201).send(successResponse(result))}
   catch(e){return send(reply,e)}
+ });
+ for(const [path,apply] of [['/statement/preview',false],['/statement/apply',true]])app.post(path,manage,async(req,reply)=>{
+  const parsed=batchStatementInput.safeParse(req.body);
+  if(!parsed.success)return reply.code(400).send(errorResponse('VALIDATION','Supply one project and 1–100 distinct normalized statement lines'));
+  try{return reply.send(successResponse(await matchStatementBatch(prisma,req.user,parsed.data,{apply})))}catch(e){return send(reply,e)}
  });
  app.post('/:id/reconcile',manage,async(req,reply)=>{
   const parsed=reconciliationInput.safeParse(req.body);

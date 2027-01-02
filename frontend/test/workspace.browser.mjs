@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 const base='http://127.0.0.1:4173',api='http://127.0.0.1:5000/api/v1';
 if(process.env.PROJECTHUB_CI_ACCEPTANCE!=='true'||!process.env.ACCEPTANCE_FIXTURE)throw Error('Isolated acceptance fixture required');
-const {admins,viewers,bdes,customers,accounts,reviewers,hook}=JSON.parse(await readFile(process.env.ACCEPTANCE_FIXTURE,'utf8'));
+const {admins,viewers,bdes,customers,accounts,reviewers,hook,qaRunner,designHook}=JSON.parse(await readFile(process.env.ACCEPTANCE_FIXTURE,'utf8'));
 const owner=admins[0],foreign=admins[1],viewer=viewers[0];
 const browser=await chromium.launch({headless:true});
 const errors=[];
@@ -114,6 +114,13 @@ try{
  await page.getByRole('button',{name:'Capacity planning',exact:true}).click();
  await page.getByRole('heading',{name:'Sprint capacity planning'}).waitFor();
  await page.getByText('Unallocated estimates',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Calculate calendar forecast'}).click();
+ await page.getByText('Work hours',{exact:true}).waitFor();
+ const pattern={weekdays:[1,2,3,4,5],startMinute:540,endMinute:1020,utcOffsetMinutes:0};
+ const calendarResponse=await request(page,board(owner)+'/sprints/'+created.sprintId+'/calendar-forecast','POST',pattern);
+ assert.equal(calendarResponse.status(),200,await calendarResponse.text());
+ assert.ok((await calendarResponse.json()).data.members.some(m=>m.userId===owner.userId));
+ assert.equal((await request(page,board(foreign)+'/sprints/'+created.sprintId+'/calendar-forecast','POST',pattern)).status(),404);
  // Portfolio selection returns only authorized sprint facts and preserves missing plans.
  const portfolioPath=api+'/tenant/workspaces/portfolio-capacity';
  const range={startsAt:cap.sprint.startsAt,endsAt:cap.sprint.endsAt};
@@ -230,6 +237,13 @@ try{
  await finance.page.getByText('Statement match recorded').waitFor();
  const sameMatch=await request(finance.page,api+'/tenant/finance/'+receipt.id+'/reconcile','POST',match);assert.equal(sameMatch.status(),200);assert.equal((await sameMatch.json()).data.replayed,true);
  assert.equal((await request(finance.page,api+'/tenant/finance/'+receipt.id+'/reconcile','POST',{...match,statementReference:'Replacement'})).status(),409);
+ const batch={projectId:accounts[0].projectId,rows:[{statementReference:'CI refund statement',ledgerReference:refund.reference,kind:'REFUND',currency:'INR',amount:'10.00',bookedDate:refund.effectiveAt.slice(0,10)}]};
+ const previewBatch=await request(finance.page,api+'/tenant/finance/statement/preview','POST',batch);
+ assert.equal(previewBatch.status(),200,await previewBatch.text());assert.equal((await previewBatch.json()).data.rows[0].status,'MATCH');
+ assert.equal((await request(finance.page,api+'/tenant/finance/statement/apply','POST',{...batch,rows:[{...batch.rows[0],amount:'10.01'}]})).status(),409);
+ const appliedBatch=await request(finance.page,api+'/tenant/finance/statement/apply','POST',batch);assert.equal(appliedBatch.status(),200,await appliedBatch.text());assert.equal((await appliedBatch.json()).data.applied,1);
+ const repeatedBatch=await request(finance.page,api+'/tenant/finance/statement/apply','POST',batch);assert.equal((await repeatedBatch.json()).data.applied,0);
+ assert.equal((await request(finance.page,api+'/tenant/finance/statement/preview','POST',{...batch,projectId:accounts[1].projectId})).status(),404);
  await finance.ctx.close();
  // Customer access is a separate identity/session and must never accept a tenant token.
  const shareAdmin=await newPage(owner,'/workspace/projects/'+owner.projectId+'/agile');
@@ -344,6 +358,16 @@ try{
  assert.equal((await request(deliveryViewer.page,qaAuto,'POST',automationSummary)).status(),403);
  assert.equal((await request(ownerPage,board(foreign)+'/qa-automation')).status(),404);
  assert.equal((await request(ownerPage,qaAuto,'POST',{...automationSummary,coveredLines:101})).status(),400);
+ const runnerBody=JSON.stringify({...automationSummary,environmentId:qaRunner.environmentId,requestId:randomUUID(),suite:'Authenticated CI runner evidence',coveredLines:null,totalLines:null});
+ const runnerTimestamp=String(Math.floor(Date.now()/1000));
+ const runnerSignature='sha256='+createHmac('sha256',Buffer.from(qaRunner.secret,'hex')).update(runnerTimestamp+'.').update(runnerBody).digest('hex');
+ const runnerUrl=api+'/webhooks/qa-runner/'+qaRunner.hookId;
+ const runnerHeaders={'content-type':'application/json','x-projecthub-timestamp':runnerTimestamp,'x-projecthub-signature':runnerSignature};
+ const sendRunner=signature=>ownerPage.request.post(runnerUrl,{headers:{...runnerHeaders,'x-projecthub-signature':signature},data:runnerBody});
+ assert.equal((await sendRunner('sha256='+'0'.repeat(64))).status(),401);
+ const acceptedRunner=await sendRunner(runnerSignature);assert.equal(acceptedRunner.status(),201,await acceptedRunner.text());
+ assert.equal((await sendRunner(runnerSignature)).status(),200);
+ const signedReport=(await expectData(ownerPage,qaAuto)).reports.find(r=>r.suite==='Authenticated CI runner evidence');assert.equal(signedReport.source,'SIGNED_RUNNER');
  const qaRecorded=await expectData(ownerPage,qaAuto,'POST',automationSummary,201);assert.equal(qaRecorded.report.result,'FAILED');
  const qaReplayed=await expectData(ownerPage,qaAuto,'POST',automationSummary);assert.equal(qaReplayed.replayed,true);assert.equal(qaReplayed.report.id,qaRecorded.report.id);
  assert.equal((await request(ownerPage,qaAuto,'POST',{...automationSummary,passed:11})).status(),409);
@@ -353,9 +377,18 @@ try{
  await expectData(ownerPage,qaEnvironmentsPath+'/'+qaEnvironmentRecord.id,'PATCH',{expectedUpdatedAt:qaEnvironmentRecord.updatedAt});
  assert.equal((await request(ownerPage,qaEnvironmentsPath+'/'+qaEnvironmentRecord.id,'PATCH',{expectedUpdatedAt:qaEnvironmentRecord.updatedAt})).status(),409);
  assert.equal((await request(ownerPage,qaAuto,'POST',{...automationSummary,requestId:randomUUID()})).status(),404);
-  await ownerPage.getByRole('button',{name:'Design library',exact:true}).click();
+ const designEvent={requestId:randomUUID(),fileKey:designHook.fileKey,revision:'design-acceptance-rev-1',changedAt:new Date().toISOString()};
+ const sendDesign=async(value,valid=true)=>{const body=JSON.stringify(value),ts=String(Math.floor(Date.now()/1000));const sig='sha256='+createHmac('sha256',Buffer.from(designHook.secret,'hex')).update(ts+'.').update(body).digest('hex');return ownerPage.request.post(api+'/webhooks/design/'+designHook.hookId,{headers:{'content-type':'application/json','x-projecthub-timestamp':ts,'x-projecthub-signature':valid?sig:'sha256='+'0'.repeat(64)},data:body})};
+ assert.equal((await sendDesign(designEvent,false)).status(),401);
+ assert.equal((await sendDesign({...designEvent,fileKey:'foreign-design'})).status(),403);
+ const acceptedDesign=await sendDesign(designEvent);assert.equal(acceptedDesign.status(),201,await acceptedDesign.text());
+ assert.equal((await sendDesign(designEvent)).status(),200);
+ assert.equal((await sendDesign({...designEvent,revision:'other-revision'})).status(),409);
+ assert.equal((await request(ownerPage,board(foreign)+'/design-activity')).status(),404);
+ await ownerPage.getByRole('button',{name:'Design library',exact:true}).click();
  await ownerPage.getByRole('heading',{name:'Design library & version review'}).waitFor();
  await ownerPage.getByRole('heading',{name:'Release acceptance prototype APPROVED'}).waitFor();
+ await ownerPage.getByText('design-acceptance-rev-1',{exact:false}).waitFor();
  // Timesheet / work log RBAC, overlap serialization, independent approval and UI rendering.
  const logs=board(owner)+'/worklogs',workEnd=new Date(Math.floor(Date.now()/60000)*60000-60000),workStart=new Date(+workEnd-30*60000);
  const logPayload={taskId:t1.id,startedAt:workStart.toISOString(),endedAt:workEnd.toISOString(),note:'CI synthetic tracked work'};
