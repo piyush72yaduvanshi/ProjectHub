@@ -1,3 +1,4 @@
+import {workPatternInput,forecastCalendar} from './calendar-capacity.js';
 import {z} from 'zod';
 import {prisma} from '../../../config/prisma.js';
 import {successResponse,errorResponse} from '../../../utils/response.js';
@@ -99,6 +100,21 @@ export function createCapacityRoutes({db=prisma,access=getWorkspaceAccess}={}){
   app.get('/:projectId/sprints/:sprintId/capacity',guard,run(async req=>{
    const {a,sprint}=await load(db,req);
    return successResponse({sprint,...await loadSprintCapacity(db,a,sprint),canEdit:canPlan(a)&&sprint.status!=='COMPLETED'});
+  }));
+  app.post('/:projectId/sprints/:sprintId/calendar-forecast',guard,run(async(req)=>{
+   const p=workPatternInput.safeParse(req.body);if(!p.success)throw problem(400,'Valid fixed-offset work pattern required');
+   return db.$transaction(async tx=>{
+    const {a,sprint}=await load(tx,req);
+    if(!a.writable||sprint.status==='COMPLETED')throw problem(409,'Sprint is not open for planning');
+    if(!sprint.startsAt||!sprint.endsAt||+sprint.endsAt-+sprint.startsAt>93*86400000)throw problem(400,'Select a dated sprint of up to 93 days');
+    const summary=await loadSprintCapacity(tx,a,sprint);
+    const ids=summary.members.map(m=>m.userId);
+    // Only busy intervals for authorized active members; private calendar details are never selected.
+    const events=await tx.calendarEvent.findMany({where:{companyId:a.project.companyId,isCancelled:false,eventType:{not:'TASK_DEADLINE'},startAt:{lt:sprint.endsAt},endAt:{gt:sprint.startsAt},OR:[{ownerId:{in:ids}},{participants:{some:{userId:{in:ids},status:'ACCEPTED'}}}]},select:{ownerId:true,startAt:true,endAt:true,participants:{where:{userId:{in:ids},status:'ACCEPTED'},select:{userId:true,status:true}}},take:5001});
+    if(events.length>5000)throw problem(409,'Too many calendar intervals; narrow the sprint');
+    const values=new Map(forecastCalendar({startsAt:sprint.startsAt,endsAt:sprint.endsAt,pattern:p.data,memberIds:ids,events}).map(r=>[r.userId,r]));
+    return successResponse({sprint,pattern:p.data,members:summary.members.map(m=>{const c=values.get(m.userId);return {...c,name:m.name,estimatedMinutes:m.estimatedMinutes,unestimatedCount:m.unestimatedCount,remainingMinutes:c.availableMinutes-m.estimatedMinutes}}),unallocated:summary.unallocated});
+   },{isolationLevel:'RepeatableRead',timeout:15000});
   }));
   app.put('/:projectId/sprints/:sprintId/capacity',guard,run(async(req,reply)=>{
    const parsed=capacityInput.safeParse(req.body);if(!parsed.success)throw problem(400,'Invalid capacity input');

@@ -140,6 +140,7 @@ export const tenantLifecycleService = {
     api.post(`/tenant/projects/${projectId}/documents/versions`, data),
   verifyDocumentVersion: (projectId, versionId, decision) =>
     api.post(`/tenant/projects/${projectId}/documents/versions/${versionId}/verify`, { decision }),
+  designActivity: (projectId) => api.get(`/tenant/workspaces/${projectId}/design-activity`),
   listDesigns: (projectId) => api.get(`/tenant/projects/${projectId}/designs`),
   createDesign: (projectId, data) => api.post(`/tenant/projects/${projectId}/designs`, data),
   createDesignVersion: (designId,data) => api.post(`/tenant/designs/${designId}/versions`,data),
@@ -281,7 +282,7 @@ export const tenantCopilotService = {
   history: (projectId) => api.get('/tenant/ai/projects/'+projectId+'/history'),
 };
 
-export const tenantFinanceService={list:(params={})=>api.get('/tenant/finance/',{params}),record:body=>api.post('/tenant/finance/',body),reconcile:(id,body)=>api.post('/tenant/finance/'+id+'/reconcile',body)};
+export const tenantFinanceService={previewStatement:body=>api.post('/tenant/finance/statement/preview',body),applyStatement:body=>api.post('/tenant/finance/statement/apply',body),list:(params={})=>api.get('/tenant/finance/',{params}),record:body=>api.post('/tenant/finance/',body),reconcile:(id,body)=>api.post('/tenant/finance/'+id+'/reconcile',body)};
 export const tenantWorkspaceService = {
   summary: () => api.get("/tenant/workspaces/role-summary"),
   askRole: question => api.post("/tenant/workspaces/role-assistant",{question}),
@@ -318,6 +319,7 @@ export const tenantAdvancedService={
 };
 
 export const tenantCapacityService={
+ forecast:(projectId,sprintId,body)=>api.post('/tenant/workspaces/'+projectId+'/sprints/'+sprintId+'/calendar-forecast',body),
  portfolio:body=>api.post('/tenant/workspaces/portfolio-capacity',body),
  get:(projectId,sprintId)=>api.get('/tenant/workspaces/'+projectId+'/sprints/'+sprintId+'/capacity'),
  save:(projectId,sprintId,data)=>api.put('/tenant/workspaces/'+projectId+'/sprints/'+sprintId+'/capacity',data)

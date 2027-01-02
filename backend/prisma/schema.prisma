@@ -649,6 +649,7 @@ model Company {
   automationReports ProjectAutomationReport[]
   designTokens ProjectDesignToken[]
   githubEvents ProjectGitHubEvent[]
+  designRevisionEvents ProjectDesignRevisionEvent[]
   stagingItems           StagingItem[]
 
   queries                Query[]
@@ -1508,6 +1509,7 @@ model Project {
   automationReports ProjectAutomationReport[]
   designTokens ProjectDesignToken[]
   githubEvents ProjectGitHubEvent[]
+  designRevisionEvents ProjectDesignRevisionEvent[]
   taskRules ProjectTaskRule[]
   clientResources ProjectClientResource[]
   clientMeetings ProjectClientMeeting[]
@@ -4352,6 +4354,8 @@ model ProjectAutomationReport {
   environmentId String @db.Uuid
   requestId String @db.Uuid
   payloadDigest String @db.Char(64)
+  source String @default("MANUAL") @db.VarChar(20)
+  sourceId String? @db.VarChar(64)
   suite String @db.VarChar(120)
   commitSha String @db.Char(40)
   startedAt DateTime
@@ -4388,4 +4392,21 @@ model ProjectLearningResource {
   @@unique([companyId,projectId,id])
   @@index([companyId,projectId,archived,createdAt,id])
   @@map("project_learning_resources")
+}
+
+model ProjectDesignRevisionEvent {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  projectId String @db.Uuid
+  hookId String @db.VarChar(64)
+  requestId String @db.Uuid
+  payloadDigest String @db.Char(64)
+  revision String @db.VarChar(120)
+  changedAt DateTime
+  createdAt DateTime @default(now())
+  company Company @relation(fields:[companyId],references:[id])
+  project Project @relation(fields:[companyId,projectId],references:[companyId,id],onDelete:Cascade)
+  @@unique([companyId,projectId,requestId],map:"design_revision_request_key")
+  @@index([companyId,projectId,changedAt],map:"design_revision_project_date_idx")
+  @@map("project_design_revision_events")
 }

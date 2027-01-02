@@ -1,3 +1,5 @@
+import {createDesignReceiver,createDesignActivity} from './module/tenant/integrations/design-feed.routes.js';
+import {createQaRunnerReceiver} from './module/tenant/integrations/qa-runner.routes.js';
 import qualityLearningRoutes from './module/tenant/workspace/quality-learning.routes.js';
 import taskRuleRoutes from './module/tenant/workspace/task-rules.js';
 import capacityRoutes from './module/tenant/workspace/capacity.routes.js';
@@ -131,8 +133,11 @@ await fastify.register(taskRuleRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(clientDeliveryRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(qualityLearningRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(tenantAdvancedRoutes,{prefix:'/api/v1/tenant/workspaces'});
+await fastify.register(createDesignActivity(),{prefix:'/api/v1/tenant/workspaces'});
+await fastify.register(createDesignReceiver(),{prefix:'/api/v1/webhooks/design'});
 await fastify.register(createGitHubActivity(),{prefix:'/api/v1/tenant/workspaces'});
 await fastify.register(createGitHubReceiver(),{prefix:'/api/v1/webhooks/github'});
+await fastify.register(createQaRunnerReceiver(),{prefix:'/api/v1/webhooks/qa-runner'});
 await fastify.register(tenantWorkspaceRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantRagRoutes, { prefix: '/api/v1/tenant/workspaces' });
 await fastify.register(tenantCopilotRoutes, { prefix: '/api/v1/tenant/ai' });

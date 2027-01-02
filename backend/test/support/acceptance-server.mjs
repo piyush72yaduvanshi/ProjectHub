@@ -31,6 +31,8 @@ const {default:capacityRoutes}=await import('../../src/module/tenant/workspace/c
 const {default:clientDeliveryRoutes}=await import('../../src/module/tenant/workspace/client-delivery.routes.js');
 const {default:qualityLearningRoutes}=await import('../../src/module/tenant/workspace/quality-learning.routes.js');
 const {default:advancedRoutes}=await import('../../src/module/tenant/workspace/advanced.routes.js');
+const {createDesignReceiver,createDesignActivity}=await import('../../src/module/tenant/integrations/design-feed.routes.js');
+const {createQaRunnerReceiver}=await import('../../src/module/tenant/integrations/qa-runner.routes.js');
 const {createGitHubReceiver,createGitHubActivity}=await import('../../src/module/tenant/integrations/github.routes.js');
 const {default:workLogRoutes}=await import('../../src/module/tenant/workspace/worklogs.routes.js');
 const {default:workspaceRoutes}=await import('../../src/module/tenant/workspace/workspace.routes.js');
@@ -92,6 +94,9 @@ async function seedTenant(label,users=5){
 }
 await seedTenant('a');await seedTenant('b');
 const hook={hookId:randomBytes(24).toString('base64url'),companyId:companies[0],projectId:admins[0].projectId,repositoryId:'424242',secret:randomBytes(32).toString('hex')};
+const runnerEnv=await db.projectQaEnvironment.create({data:{companyId:companies[0],projectId:admins[0].projectId,name:'Signed runner staging',kind:'STAGING',createdById:admins[0].userId}});
+const qaRunner={hookId:randomBytes(24).toString('base64url'),secret:randomBytes(32).toString('hex'),companyId:companies[0],projectId:admins[0].projectId,environmentId:runnerEnv.id,actorId:admins[0].userId};
+const designHook={hookId:randomBytes(24).toString('base64url'),secret:randomBytes(32).toString('hex'),companyId:companies[0],projectId:admins[0].projectId,actorId:admins[0].userId,fileKey:'synthetic_acceptance_design'};
 for(const actor of loadActors)actor.deniedProjectId=admins[actor.tenant==='a'?1:0].projectId;
 const app=Fastify({logger:false});
 await app.register(corsPlugin);await app.register(authPlugin);await registerWsPlugin(app);
@@ -110,6 +115,9 @@ await app.register(qualityLearningRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(advancedRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(createGitHubActivity({hooks:()=>[hook]}),{prefix:'/api/v1/tenant/workspaces'});
 await app.register(createGitHubReceiver({hooks:()=>[hook]}),{prefix:'/api/v1/webhooks/github'});
+await app.register(createDesignActivity({hooks:()=>[designHook]}),{prefix:'/api/v1/tenant/workspaces'});
+await app.register(createDesignReceiver({hooks:()=>[designHook]}),{prefix:'/api/v1/webhooks/design'});
+await app.register(createQaRunnerReceiver({hooks:()=>[qaRunner]}),{prefix:'/api/v1/webhooks/qa-runner'});
 await app.register(ragRoutes,{prefix:'/api/v1/tenant/workspaces'});
 await app.register(tenantIntakeRoutes,{prefix:'/api/v1/tenant/intake'});
 await app.register(tenantClientRoutes,{prefix:'/api/v1/tenant/clients'});
@@ -117,7 +125,7 @@ await app.register(customerRoutes,{prefix:'/api/v1/customer'});
 await app.register(financeRoutes,{prefix:'/api/v1/tenant/finance'});
 app.get('/acceptance-health',async()=>({ok:true}));
 await app.listen({host:'127.0.0.1',port:5000});
-await writeFile(process.env.ACCEPTANCE_FIXTURE,JSON.stringify({admins,viewers,bdes,customers,accounts,reviewers,hook}),{mode:0o600});
+await writeFile(process.env.ACCEPTANCE_FIXTURE,JSON.stringify({admins,viewers,bdes,customers,accounts,reviewers,hook,qaRunner,designHook}),{mode:0o600});
 await writeFile(process.env.ACCEPTANCE_LOAD_FIXTURE,JSON.stringify({schemaVersion:1,baseUrl:'http://127.0.0.1:5000',expiresAt:new Date(Date.now()+12*60_000).toISOString(),accounts:loadActors}),{mode:0o600});
 console.log('Acceptance server ready with two synthetic tenants and ten distinct load accounts.');
 async function stop(){
